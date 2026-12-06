@@ -411,7 +411,7 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
             val v = deform[key(Math.round(wx / g), Math.round(wz / g))]
             verts[o + 6] = v?.scorch ?: 0f
             verts[o + 7] = v?.wet ?: 0f
-            verts[o + 8] = if (lod == 0) 0f else WorldGen.forest(wx, wz)
+            verts[o + 8] = WorldGen.forest(wx, wz)
             // sombra interpolada
             val fx = i * sCells / cells.toFloat(); val fz = j * sCells / cells.toFloat()
             val si = min(fx.toInt(), sCells - 1); val sj = min(fz.toInt(), sCells - 1)
@@ -584,7 +584,7 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
         Gdx.gl.glDepthMask(true)
         Gdx.gl.glDisable(GL20.GL_CULL_FACE)
         Gdx.gl.glDisable(GL20.GL_BLEND)
-        tex.grass.bind(1); tex.rock.bind(2); tex.snow.bind(3); tex.sand.bind(4); tex.grassN.bind(6); tex.rockN.bind(7); tex.sandN.bind(8)
+        tex.grass.bind(1); tex.rock.bind(2); tex.snow.bind(3); tex.sand.bind(4); tex.grassN.bind(6); tex.rockN.bind(7); tex.litter.bind(5); tex.dirt.bind(8)
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0)
         groundShader.bind()
         groundShader.setUniformMatrix("u_projView", cam.combined)
@@ -594,7 +594,8 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
         groundShader.setUniformi("u_sand", 4)
         groundShader.setUniformi("u_grassN", 6)
         groundShader.setUniformi("u_rockN", 7)
-        groundShader.setUniformi("u_sandN", 8)
+        groundShader.setUniformi("u_litter", 5)
+        groundShader.setUniformi("u_dirt", 8)
         light.apply(groundShader, cam)
         for (c in chunks.values) {
             val m = c.ground ?: continue
@@ -654,7 +655,10 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
         Gdx.gl.glDisable(GL20.GL_CULL_FACE)
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+        tex.waterN.bind(1)
+        Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0)
         waterShader.bind()
+        waterShader.setUniformi("u_wn", 1)
         waterShader.setUniformMatrix("u_projView", cam.combined)
         light.apply(waterShader, cam)
         waterShader.setUniform4fv("u_ripple", ripples, 0, MAX_RIPPLES * 4)
@@ -699,7 +703,8 @@ uniform sampler2D u_snow;
 uniform sampler2D u_sand;
 uniform sampler2D u_grassN;
 uniform sampler2D u_rockN;
-uniform sampler2D u_sandN;
+uniform sampler2D u_litter;
+uniform sampler2D u_dirt;
 varying vec3 v_pos;
 varying vec3 v_normal;
 varying vec4 v_tint;
@@ -721,6 +726,17 @@ void main() {
     vec2 p = v_pos.xz;
 
     vec3 g = tex2(u_grass, p);
+    // variacion a gran escala (rompe el patron repetido), parches de tierra y hojarasca
+    float mac = texture2D(u_grass, p * 0.0043).g;
+    float mac2 = texture2D(u_grass, p * 0.013 + 0.37).r;
+    g *= 0.72 + 0.62 * mac;
+    g = mix(g, g * vec3(1.18, 1.05, 0.62), smoothstep(0.55, 0.85, mac2) * 0.5);
+    vec3 dirtC = mix(texture2D(u_dirt, p * 0.30).rgb, texture2D(u_dirt, p * 0.071).rgb, 0.45) * 1.5;
+    float dirtM = smoothstep(0.50, 0.66, mac2 * 0.55 + mac * 0.6 - 0.14) * 0.9 + smoothstep(0.10, 0.24, 1.0 - n.y) * 0.45;
+    g = mix(g, dirtC, clamp(dirtM, 0.0, 0.9));
+    vec3 litC = mix(texture2D(u_litter, p * 0.34).rgb, texture2D(u_litter, p * 0.083).rgb, 0.4) * 1.1;
+    float litM = smoothstep(0.25, 0.7, v_tint.z) * smoothstep(0.32, 0.55, mac2 + mac * 0.4) * (1.0 - smoothstep(35.0, 80.0, length(v_pos - u_camPos)) * 0.4);
+    g = mix(g, litC * vec3(0.85, 0.85, 0.8), clamp(litM * 0.55, 0.0, 0.6));
     vec3 sa = tex2(u_sand, p);
     vec3 sn = texture2D(u_snow, p * 0.12).rgb;
     vec3 w = pow(abs(n), vec3(4.0));
@@ -731,7 +747,7 @@ void main() {
 
     // relieve por mapas de normales (vista cercana)
     float nearK = 1.0 - smoothstep(25.0, 90.0, length(v_pos - u_camPos));
-    vec2 nmG = mix(nm2(u_grassN, p), nm2(u_sandN, p), 0.0);
+    vec2 nmG = nm2(u_grassN, p);
     vec3 rx = texture2D(u_rockN, v_pos.zy * 0.22).xyz * 2.0 - 1.0;
     vec3 ry = texture2D(u_rockN, p * 0.22).xyz * 2.0 - 1.0;
     vec3 rz = texture2D(u_rockN, v_pos.xy * 0.22).xyz * 2.0 - 1.0;
@@ -844,6 +860,7 @@ void main() {
 
 private const val WATER_FS = """
 uniform vec4 u_ripple[6];
+uniform sampler2D u_wn;
 varying vec3 v_pos;
 varying float v_depth;
 
@@ -854,13 +871,18 @@ vec2 wave(vec2 p, vec2 dir, float freq, float speed, float amp) {
 void main() {
     vec2 p = v_pos.xz;
     vec2 g = vec2(0.0);
-    g += wave(p, vec2(0.8, 0.6), 0.9, 1.6, 0.10);
-    g += wave(p, vec2(-0.5, 0.85), 1.7, 2.1, 0.06);
-    g += wave(p, vec2(0.3, -0.95), 3.1, 2.9, 0.035);
-    g += wave(p, vec2(-0.9, -0.4), 5.3, 3.7, 0.02);
+    g += wave(p, vec2(0.8, 0.6), 0.9, 1.6, 0.07);
+    g += wave(p, vec2(-0.5, 0.85), 1.7, 2.1, 0.04);
+    g += wave(p, vec2(0.3, -0.95), 3.1, 2.9, 0.02);
+    g += wave(p, vec2(-0.9, -0.4), 5.3, 3.7, 0.01);
     g += wave(p, vec2(0.6, -0.8), 9.1, 5.1, 0.012);
     float dcam = length(v_pos - u_camPos);
     float nearW = 1.0 - smoothstep(25.0, 110.0, dcam);
+    // olas finas reales: dos capas de normales desplazandose en direcciones distintas
+    vec2 w1 = texture2D(u_wn, p * 0.083 + vec2(u_time * 0.021, u_time * 0.013)).xy * 2.0 - 1.0;
+    vec2 w2 = texture2D(u_wn, p * 0.31 + vec2(-u_time * 0.037, u_time * 0.029)).xy * 2.0 - 1.0;
+    vec2 w3 = texture2D(u_wn, p * 1.13 + vec2(u_time * 0.05, -u_time * 0.04)).xy * 2.0 - 1.0;
+    g += w1 * 0.11 + w2 * 0.07 * (0.35 + 0.65 * nearW) + w3 * 0.045 * nearW;
     g += nearW * (wave(p, vec2(0.95, 0.3), 14.0, 6.3, 0.010) + wave(p, vec2(-0.3, 0.95), 19.0, 7.9, 0.008) + wave(p, vec2(0.7, -0.7), 27.0, 9.7, 0.006));
     for (int i = 0; i < 6; i++) {
         vec4 rp = u_ripple[i];

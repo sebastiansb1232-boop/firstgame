@@ -35,12 +35,14 @@ class TextureBank : Disposable {
     }
     val grassN = loadN("grass_n")
     val rockN = loadN("rock_n")
-    val sandN = loadN("sand_n")
+    val litter = load("litter", 128) { u, v, c -> leaves(u, v, c) }
+    val dirt = load("dirt", 128) { u, v, c -> rock(u, v, c); c.mul(0.5f) }
+    val waterN = loadN("water_n", "png")
     val particle: Texture = makeAtlas()
 
     /** Mapa de normales (opcional). Si falta, una normal plana: el relieve queda desactivado. */
-    private fun loadN(name: String): Texture {
-        val f = Gdx.files.internal("textures/$name.jpg")
+    private fun loadN(name: String, ext: String = "jpg"): Texture {
+        val f = Gdx.files.internal("textures/$name.$ext")
         if (f.exists()) return Texture(f, true).also { setup(it) }
         val pm = Pixmap(4, 4, Pixmap.Format.RGBA8888)
         pm.setColor(Color(0.5f, 0.5f, 1f, 1f)); pm.fill()

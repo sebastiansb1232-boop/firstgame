@@ -52,3 +52,8 @@ Universal Animation Library de Quaternius (CC0). Ensamblado con "Dramatis" de To
 
 ## Hojas, agujas y pasto (V5)
 `assets/textures/cards.png` lo genera `tools/make_cards.py` (dibujo procedural propio, sin licencias).
+
+## Texturas extra (V6, Poly Haven CC0)
+`bark_brown_02` (corteza), `leaves_forest_ground` (hojarasca), `mud_forest` (tierra), con color ajustado.
+`water_n.png` (normales de olas) lo genera un script propio. El suelo mezcla pasto, tierra y hojarasca
+con variacion a gran escala para evitar el patron repetido.
