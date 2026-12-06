@@ -58,6 +58,7 @@ class Controls(private val hud: Hud) : InputAdapter() {
 
     /** Elemento elegido con un toque (o -1). Se consume en el juego. */
     var tappedElement = -1
+    var jump = false
 
     /** Se activa al soltar las MANOS tras un gesto fuerte. Se consume en el juego. */
     var released = false
@@ -68,6 +69,9 @@ class Controls(private val hud: Hud) : InputAdapter() {
     private var keyRightStrong = false
     private val keyStrongDir = Vector2()
     val keyLeft = Vector2()
+    val demoFeet = Vector2()
+    val demoHands = Vector2()
+    private var demoWasHands = false
 
     private fun gy(screenY: Int) = Gdx.graphics.height - screenY.toFloat()
 
@@ -75,6 +79,7 @@ class Controls(private val hud: Hud) : InputAdapter() {
         val x = screenX.toFloat()
         val y = gy(screenY)
         val b = hud.buttonAt(x, y)
+        if (b == 4) { jump = true; return true }
         if (b >= 0) { tappedElement = b; return true }
         if (!left.active && left.inZone(x, y)) { left.start(x, y, pointer); return true }
         if (!right.active && right.inZone(x, y)) { right.start(x, y, pointer); return true }
@@ -123,15 +128,17 @@ class Controls(private val hud: Hud) : InputAdapter() {
         if (!keyRight.isZero) { keyRight.nor(); keyStrongDir.set(keyRight); keyRightStrong = true }
         else if (keyRightStrong) { keyRightStrong = false; released = true; releasedAim.set(keyStrongDir) }
 
+        if (!demoHands.isZero) { demoWasHands = true; releasedAim.set(demoHands) } else if (demoWasHands) { demoWasHands = false; released = true }
         for (k in 0..3) if (i.isKeyJustPressed(Input.Keys.NUM_1 + k)) tappedElement = k
+        if (i.isKeyJustPressed(Input.Keys.SPACE)) jump = true
         if (i.isKeyPressed(Input.Keys.Q)) camDX -= 300f * dt
         if (i.isKeyPressed(Input.Keys.E)) camDX += 300f * dt
     }
 
     /** Vector de PIES combinado (tactil o teclado). */
-    fun feet(out: Vector2): Vector2 = if (left.active) out.set(left.value) else out.set(keyLeft)
+    fun feet(out: Vector2): Vector2 = if (left.active) out.set(left.value) else if (!demoFeet.isZero) out.set(demoFeet) else out.set(keyLeft)
 
     /** true mientras las MANOS estan haciendo un gesto (tactil o teclado). */
-    val handsActive get() = right.active || !keyRight.isZero
-    fun hands(out: Vector2): Vector2 = if (right.active) out.set(right.value) else out.set(keyRight)
+    val handsActive get() = right.active || !keyRight.isZero || !demoHands.isZero
+    fun hands(out: Vector2): Vector2 = if (right.active) out.set(right.value) else if (!demoHands.isZero) out.set(demoHands) else out.set(keyRight)
 }

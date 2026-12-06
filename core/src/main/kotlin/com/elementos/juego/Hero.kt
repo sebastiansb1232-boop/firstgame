@@ -2,262 +2,100 @@ package com.elementos.juego
 
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.VertexAttributes.Usage
+import com.badlogic.gdx.graphics.g3d.Environment
 import com.badlogic.gdx.graphics.g3d.Material
 import com.badlogic.gdx.graphics.g3d.Model
 import com.badlogic.gdx.graphics.g3d.ModelBatch
 import com.badlogic.gdx.graphics.g3d.ModelInstance
-import com.badlogic.gdx.graphics.g3d.Environment
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Matrix4
+import com.badlogic.gdx.math.Quaternion
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
 
-/** Postura del personaje: angulos (radianes) de brazos, piernas y torso. */
-class Pose {
-    var aLP = 0f; var aLR = 0.12f; var aLE = 0.15f   // brazo izq: adelante, apertura, codo
-    var aRP = 0f; var aRR = 0.12f; var aRE = 0.15f   // brazo der
-    var lLP = 0f; var lLR = 0f; var lLK = 0f          // pierna izq: adelante, apertura, rodilla
-    var lRP = 0f; var lRR = 0f; var lRK = 0f          // pierna der
-    var tYaw = 0f; var tPitch = 0f; var crouch = 0f
-
-    fun set(o: Pose): Pose {
-        aLP = o.aLP; aLR = o.aLR; aLE = o.aLE; aRP = o.aRP; aRR = o.aRR; aRE = o.aRE
-        lLP = o.lLP; lLR = o.lLR; lLK = o.lLK; lRP = o.lRP; lRR = o.lRR; lRK = o.lRK
-        tYaw = o.tYaw; tPitch = o.tPitch; crouch = o.crouch
-        return this
+/** Resorte amortiguado: da inercia y "follow-through" a las animaciones. */
+class Spr(var x: Float = 0f, var v: Float = 0f) {
+    fun step(target: Float, dt: Float, freq: Float, damp: Float) {
+        val a = freq * freq * (target - x) - 2f * damp * freq * v
+        v += a * dt
+        x += v * dt
     }
-
-    fun lerp(o: Pose, a: Float) {
-        aLP = lerp(aLP, o.aLP, a); aLR = lerp(aLR, o.aLR, a); aLE = lerp(aLE, o.aLE, a)
-        aRP = lerp(aRP, o.aRP, a); aRR = lerp(aRR, o.aRR, a); aRE = lerp(aRE, o.aRE, a)
-        lLP = lerp(lLP, o.lLP, a); lLR = lerp(lLR, o.lLR, a); lLK = lerp(lLK, o.lLK, a)
-        lRP = lerp(lRP, o.lRP, a); lRR = lerp(lRR, o.lRR, a); lRK = lerp(lRK, o.lRK, a)
-        tYaw = lerp(tYaw, o.tYaw, a); tPitch = lerp(tPitch, o.tPitch, a); crouch = lerp(crouch, o.crouch, a)
-    }
-
-    fun arms(p: Float, r: Float, e: Float) { aLP = p; aRP = p; aLR = r; aRR = r; aLE = e; aRE = e }
-    fun reset() = set(IDLE)
-
-    companion object { private val IDLE = Pose() }
 }
 
-/**
- * Personaje 3D articulado construido con primitivas (capsulas, esferas, cajas).
- * Cada extremidad tiene hombro/codo o cadera/rodilla, asi los "movimientos de manos y pies"
- * se ven en pantalla. Se puede reemplazar por un modelo .g3db/.gltf mas adelante.
- */
-class Hero(private val terrain: Terrain) : Disposable {
-    val pos = Vector3()
-    var heading = 0f
-    val handL = Vector3()
-    val handR = Vector3()
-    val forward get() = tmpF.set(MathUtils.sin(heading), 0f, MathUtils.cos(heading))
-
-    var charging = false
-    var stance = Combo.DISPARO
-    var stanceSide = 0f
-    var element = Element.FUEGO
-        set(v) { field = v; applyTunic() }
-
-    private var attackTimer = 0f
-    private val attackPose = Pose()
-    private val pose = Pose()
-    private val target = Pose()
-    private var walkPhase = 0f
-    private var walkAmount = 0f
-    private var time = 0f
-
-    private val tmpF = Vector3()
-    private val root = Matrix4(); private val pel = Matrix4(); private val tor = Matrix4()
-    private val j1 = Matrix4(); private val j2 = Matrix4()
-    private val models = ArrayList<Model>()
-    private val instances = ArrayList<ModelInstance>()
-    private val tunicParts = ArrayList<ModelInstance>()
-
-    private val pelvis: ModelInstance; private val torso: ModelInstance
-    private val head: ModelInstance; private val hair: ModelInstance
-    private val uArmL: ModelInstance; private val fArmL: ModelInstance; private val hL: ModelInstance
-    private val uArmR: ModelInstance; private val fArmR: ModelInstance; private val hR: ModelInstance
-    private val thighL: ModelInstance; private val shinL: ModelInstance; private val footL: ModelInstance
-    private val thighR: ModelInstance; private val shinR: ModelInstance; private val footR: ModelInstance
-    private val belt: ModelInstance
-
-    init {
-        val mb = ModelBuilder()
-        val attrs = (Usage.Position or Usage.Normal).toLong()
-        fun mat(c: Color) = Material(ColorAttribute.createDiffuse(c), ColorAttribute.createSpecular(0.08f, 0.08f, 0.08f, 1f))
-        val skin = Color(0.86f, 0.66f, 0.52f, 1f)
-        val pants = Color(0.22f, 0.2f, 0.24f, 1f)
-        val boots = Color(0.25f, 0.16f, 0.1f, 1f)
-        val hairC = Color(0.12f, 0.08f, 0.06f, 1f)
-        val tunic = Color.WHITE
-        fun keep(m: Model) = m.also { models += it }
-
-        val mTorso = keep(mb.createBox(0.62f, 0.74f, 0.34f, mat(tunic), attrs))
-        val mPelvis = keep(mb.createBox(0.5f, 0.24f, 0.3f, mat(pants), attrs))
-        val mBelt = keep(mb.createBox(0.64f, 0.08f, 0.36f, mat(Color(0.35f, 0.24f, 0.12f, 1f)), attrs))
-        val mHead = keep(mb.createSphere(0.40f, 0.46f, 0.42f, 18, 14, mat(skin), attrs))
-        val mHair = keep(mb.createSphere(0.44f, 0.30f, 0.46f, 18, 10, mat(hairC), attrs))
-        val mUArm = keep(mb.createCapsule(0.1f, 0.42f, 10, mat(tunic), attrs))
-        val mFArm = keep(mb.createCapsule(0.085f, 0.38f, 10, mat(skin), attrs))
-        val mHand = keep(mb.createSphere(0.16f, 0.16f, 0.16f, 10, 8, mat(skin), attrs))
-        val mThigh = keep(mb.createCapsule(0.13f, 0.52f, 10, mat(pants), attrs))
-        val mShin = keep(mb.createCapsule(0.11f, 0.5f, 10, mat(pants), attrs))
-        val mFoot = keep(mb.createBox(0.17f, 0.11f, 0.32f, mat(boots), attrs))
-
-        fun inst(m: Model, isTunic: Boolean = false) = ModelInstance(m).also {
-            instances += it
-            if (isTunic) tunicParts += it
-        }
-        pelvis = inst(mPelvis); torso = inst(mTorso, true); belt = inst(mBelt)
-        head = inst(mHead); hair = inst(mHair)
-        uArmL = inst(mUArm, true); fArmL = inst(mFArm); hL = inst(mHand)
-        uArmR = inst(mUArm, true); fArmR = inst(mFArm); hR = inst(mHand)
-        thighL = inst(mThigh); shinL = inst(mShin); footL = inst(mFoot)
-        thighR = inst(mThigh); shinR = inst(mShin); footR = inst(mFoot)
-        applyTunic()
-        pos.y = terrain.heightAt(0f, 0f)
-        updateTransforms()
+class Spr3 {
+    val x = Spr(); val y = Spr(); val z = Spr()
+    fun set(a: Float, b: Float, c: Float) { x.x = a; y.x = b; z.x = c; x.v = 0f; y.v = 0f; z.v = 0f }
+    fun step(tx: Float, ty: Float, tz: Float, dt: Float, f: Float, d: Float) {
+        x.step(tx, dt, f, d); y.step(ty, dt, f, d); z.step(tz, dt, f, d)
     }
+}
 
-    private fun applyTunic() {
-        for (i in tunicParts) i.materials.first().set(ColorAttribute.createDiffuse(element.tunic))
+/** Pose clave de un lanzamiento. Manos en coordenadas del torso (x+ = izquierda, z+ = adelante). */
+class CP(val hl: FloatArray, val hr: FloatArray, val lean: Float, val twist: Float, val crouch: Float, val lunge: Float, val stomp: Float)
+
+private fun cp(hlx: Float, hly: Float, hlz: Float, hrx: Float, hry: Float, hrz: Float,
+               lean: Float = 0f, twist: Float = 0f, crouch: Float = 0f, lunge: Float = 0f, stomp: Float = 0f) =
+    CP(floatArrayOf(hlx, hly, hlz), floatArrayOf(hrx, hry, hrz), lean, twist, crouch, lunge, stomp)
+
+/** [anticipacion, golpe, seguimiento] para cada elemento y tipo de ataque. */
+fun castKeys(e: Element, c: Combo): Array<CP> = when (c) {
+    Combo.DISPARO -> when (e) {
+        Element.FUEGO -> arrayOf(cp(0.25f, 0f, 0.15f, -0.25f, 0.35f, -0.25f, -0.1f, -0.55f, 0.1f),
+            cp(0.3f, -0.1f, 0.2f, -0.1f, 0.25f, 0.8f, 0.25f, 0.4f, 0.1f, 0.5f),
+            cp(0.3f, -0.15f, 0.1f, -0.15f, 0.1f, 0.6f, 0.15f, 0.25f, 0.05f, 0.4f))
+        Element.AIRE -> arrayOf(cp(0.2f, 0.1f, 0.1f, -0.55f, 0.2f, 0.05f, 0f, -0.7f, 0.05f),
+            cp(0.25f, 0.1f, 0.15f, 0.35f, 0.15f, 0.6f, 0.1f, 0.55f, 0.05f, 0.3f),
+            cp(0.3f, 0f, 0.1f, 0.55f, 0.1f, 0.35f, 0.05f, 0.4f, 0f, 0.2f))
+        Element.TIERRA -> arrayOf(cp(0.32f, -0.1f, -0.1f, -0.32f, -0.1f, -0.1f, -0.1f, 0f, 0.28f, 0f, 1f),
+            cp(0.16f, -0.2f, 0.65f, -0.16f, -0.2f, 0.65f, 0.3f, 0f, 0.4f, 0.7f, 0f),
+            cp(0.2f, -0.2f, 0.45f, -0.2f, -0.2f, 0.45f, 0.2f, 0f, 0.25f, 0.5f, 0f))
+        Element.AGUA -> arrayOf(cp(-0.1f, -0.15f, 0.1f, -0.3f, -0.15f, 0.05f, 0f, -0.45f, 0.12f),
+            cp(0.06f, 0.15f, 0.75f, -0.06f, 0.1f, 0.8f, 0.2f, 0.3f, 0.08f, 0.4f),
+            cp(0.1f, 0.1f, 0.55f, -0.1f, 0.05f, 0.6f, 0.1f, 0.2f, 0.05f, 0.3f))
     }
-
-    val isBusy get() = attackTimer > 0f
-
-    /** Mueve al personaje con una direccion en el mundo (longitud 0..1). */
-    fun move(dt: Float, dirX: Float, dirZ: Float, speed: Float, blocked: (Float, Float) -> Boolean) {
-        val len = kotlin.math.sqrt(dirX * dirX + dirZ * dirZ)
-        if (len > 0.05f) {
-            val nx = pos.x + dirX * speed * dt
-            val nz = pos.z + dirZ * speed * dt
-            if (!blocked(nx, nz)) { pos.x = nx; pos.z = nz }
-            else if (!blocked(nx, pos.z)) pos.x = nx
-            else if (!blocked(pos.x, nz)) pos.z = nz
-            val want = MathUtils.atan2(dirX, dirZ)
-            heading = lerpAngle(heading, want, (12f * dt).coerceAtMost(1f))
-        }
-        walkAmount = lerp(walkAmount, if (len > 0.05f) len else 0f, (10f * dt).coerceAtMost(1f))
-        walkPhase += dt * (4f + 6f * walkAmount) * (if (len > 0.05f) 1f else 0f)
+    Combo.POTENTE -> when (e) {
+        Element.FUEGO -> arrayOf(cp(-0.1f, -0.1f, 0f, -0.3f, -0.1f, -0.1f, 0f, -0.55f, 0.18f),
+            cp(0.12f, 0.2f, 0.8f, -0.12f, 0.2f, 0.8f, 0.3f, 0.15f, 0.15f, 1f),
+            cp(0.14f, 0.2f, 0.8f, -0.14f, 0.2f, 0.8f, 0.3f, 0.1f, 0.15f, 1f))
+        Element.AIRE -> arrayOf(cp(0.4f, 0.65f, 0f, -0.4f, 0.65f, 0f, -0.2f, 0f, 0f),
+            cp(0.3f, 0f, 0.65f, -0.3f, 0f, 0.65f, 0.15f, 0.65f, 0.12f, 0.6f),
+            cp(0.4f, 0.1f, 0.4f, -0.4f, 0.1f, 0.4f, 0.1f, 0.4f, 0.05f, 0.3f))
+        Element.TIERRA -> arrayOf(cp(0.3f, -0.4f, 0.2f, -0.3f, -0.4f, 0.2f, 0.05f, 0f, 0.38f, 0f, 0f),
+            cp(0.2f, 0.45f, 0.55f, -0.2f, 0.45f, 0.55f, 0.15f, 0f, 0.02f, 0.7f),
+            cp(0.2f, 0.4f, 0.5f, -0.2f, 0.4f, 0.5f, 0.1f, 0f, 0.05f, 0.5f))
+        Element.AGUA -> arrayOf(cp(-0.2f, 0f, -0.2f, -0.35f, 0f, -0.25f, 0f, -0.75f, 0.22f),
+            cp(0.38f, 0.15f, 0.62f, -0.38f, 0.15f, 0.62f, 0.12f, 0.55f, 0.1f, 1f),
+            cp(0.45f, 0.1f, 0.4f, -0.45f, 0.1f, 0.4f, 0.1f, 0.35f, 0.05f, 0.6f))
     }
-
-    fun face(dirX: Float, dirZ: Float) { heading = MathUtils.atan2(dirX, dirZ) }
-
-    /** Lanza la animacion de ataque (postura de golpe) para el elemento/combo. */
-    fun playAttack(e: Element, c: Combo, duration: Float = 0.45f) {
-        attackTimer = duration
-        val p = attackPose.reset()
-        when (c) {
-            Combo.IMPULSO -> { p.arms(-0.7f, 0.3f, 0.3f); p.tPitch = 0.35f; p.lLP = 0.8f; p.lLK = 0.6f; p.lRP = -0.6f; p.lRK = 0.3f }
-            Combo.DISPARO -> when (e) {
-                Element.FUEGO -> { p.aRP = 1.55f; p.aRE = 0f; p.aRR = 0f; p.aLP = 0.4f; p.aLE = 1.5f; p.tYaw = 0.45f; p.lLP = 0.4f; p.lRP = -0.3f }
-                Element.AIRE -> { p.aRP = 1.3f; p.aRR = -0.5f; p.aRE = 0.1f; p.aLP = 0.2f; p.aLR = 0.6f; p.tYaw = -0.5f }
-                Element.TIERRA -> { p.lRP = 1.3f; p.lRK = 0.1f; p.lLK = 0.3f; p.arms(0.5f, 0.6f, 0.8f); p.tPitch = -0.15f }
-                Element.AGUA -> { p.aRP = 1.5f; p.aRE = 0.2f; p.aLP = 1.1f; p.aLE = 0.8f; p.tYaw = 0.25f; p.lLP = 0.3f }
-            }
-            Combo.POTENTE -> when (e) {
-                Element.FUEGO -> { p.arms(1.5f, 0.05f, 0.05f); p.lLP = 0.55f; p.lLK = 0.4f; p.lRP = -0.4f; p.tPitch = 0.1f }
-                Element.AIRE -> { p.arms(2.7f, 0.25f, 0.2f); p.lLR = 0.25f; p.lRR = 0.25f }
-                Element.TIERRA -> { p.arms(1.0f, 0.3f, 0f); p.crouch = 0.3f; p.lLP = 0.7f; p.lLK = 0.9f; p.lRP = -0.4f; p.tPitch = 0.25f }
-                Element.AGUA -> { p.arms(1.7f, 0.55f, 0.1f); p.lLP = 0.5f; p.lRP = -0.35f; p.tPitch = 0.1f }
-            }
-            Combo.AREA -> when (e) {
-                Element.FUEGO -> { p.arms(0.15f, 1.45f, 0f); p.crouch = 0.15f; p.lLR = 0.3f; p.lRR = 0.3f }
-                Element.AIRE -> { p.arms(0.3f, 1.5f, 0.1f); p.lLR = 0.35f; p.lRR = 0.35f; p.tYaw = 0.6f }
-                Element.TIERRA -> { p.arms(-0.25f, 0.5f, 0.2f); p.crouch = 0.38f; p.lLR = 0.4f; p.lRR = 0.4f; p.lLK = 0.8f; p.lRK = 0.8f; p.tPitch = 0.3f }
-                Element.AGUA -> { p.arms(2.9f, 0.35f, 0.3f); p.lLR = 0.25f; p.lRR = 0.25f }
-            }
-        }
+    Combo.AREA -> when (e) {
+        Element.FUEGO -> arrayOf(cp(-0.15f, 0.1f, 0.25f, 0.15f, 0.1f, 0.25f, 0.1f, 0f, 0.32f),
+            cp(0.72f, 0.15f, 0.1f, -0.72f, 0.15f, 0.1f, -0.15f, 0f, 0f),
+            cp(0.65f, 0.1f, 0.1f, -0.65f, 0.1f, 0.1f, -0.1f, 0f, 0f))
+        Element.AIRE -> arrayOf(cp(0.15f, 0.7f, 0.1f, -0.15f, 0.7f, 0.1f, -0.2f, -0.4f, 0f),
+            cp(0.68f, 0.1f, 0.2f, -0.68f, 0.1f, 0.2f, 0.05f, 1.0f, 0.05f),
+            cp(0.6f, 0.05f, 0.2f, -0.6f, 0.05f, 0.2f, 0f, 1.4f, 0f))
+        Element.TIERRA -> arrayOf(cp(0.25f, 0.75f, 0f, -0.25f, 0.75f, 0f, -0.3f, 0f, 0f),
+            cp(0.22f, -0.45f, 0.42f, -0.22f, -0.45f, 0.42f, 0.42f, 0f, 0.48f, 0.3f),
+            cp(0.25f, -0.4f, 0.35f, -0.25f, -0.4f, 0.35f, 0.35f, 0f, 0.4f, 0.2f))
+        Element.AGUA -> arrayOf(cp(0.3f, -0.3f, 0.15f, -0.3f, -0.3f, 0.15f, 0.1f, 0f, 0.32f),
+            cp(0.58f, 0.7f, 0.1f, -0.58f, 0.7f, 0.1f, -0.15f, 0f, 0f),
+            cp(0.5f, 0.6f, 0.1f, -0.5f, 0.6f, 0.1f, -0.1f, 0f, 0f))
     }
+    Combo.IMPULSO -> arrayOf(cp(0.38f, -0.1f, -0.35f, -0.38f, -0.1f, -0.35f, 0.15f, 0f, 0.1f),
+        cp(0.4f, 0f, -0.45f, -0.4f, 0f, -0.45f, 0.55f, 0f, 0.15f, 0.5f),
+        cp(0.35f, -0.1f, -0.25f, -0.35f, -0.1f, -0.25f, 0.3f, 0f, 0.05f, 0.2f))
+}
 
-    fun update(dt: Float) {
-        time += dt
-        if (attackTimer > 0f) attackTimer -= dt
-        pos.y = terrain.groundAt(pos.x, pos.z)
-
-        val t = target.reset()
-        if (attackTimer > 0f) {
-            t.set(attackPose)
-        } else if (charging) {
-            // Postura de guardia de MANOS segun elemento
-            when (element) {
-                Element.FUEGO -> t.arms(1.15f, 0.2f, 1.5f)
-                Element.AIRE -> t.arms(0.9f, 0.6f, 0.6f)
-                Element.TIERRA -> { t.arms(0.45f, 0.5f, 1.6f); t.crouch = 0.12f }
-                Element.AGUA -> { t.aLP = 1.0f; t.aRP = 0.5f; t.aLE = 0.9f; t.aRE = 0.9f; t.aLR = 0.3f; t.aRR = 0.3f }
-            }
-            t.aLP += MathUtils.sin(time * 6f) * 0.05f
-            t.aRP += MathUtils.cos(time * 6f) * 0.05f
-            // Postura de PIES segun el joystick izquierdo
-            when (stance) {
-                Combo.DISPARO -> {}
-                Combo.POTENTE -> { t.lLP = 0.55f; t.lLK = 0.35f; t.lRP = -0.35f; t.tPitch = 0.12f }
-                Combo.AREA -> { t.lLR = 0.35f; t.lRR = 0.35f; t.lLK = 0.4f; t.lRK = 0.4f; t.crouch += 0.15f }
-                Combo.IMPULSO -> { t.tYaw = -0.4f * stanceSide; t.lLR = 0.2f; t.lRR = 0.2f; t.crouch += 0.08f }
-            }
-        } else {
-            val s = MathUtils.sin(walkPhase)
-            val c = MathUtils.cos(walkPhase)
-            val w = walkAmount
-            t.lLP = s * 0.7f * w; t.lRP = -s * 0.7f * w
-            t.lLK = (0.15f + 0.85f * kotlin.math.max(0f, -c)) * w
-            t.lRK = (0.15f + 0.85f * kotlin.math.max(0f, c)) * w
-            t.aLP = -s * 0.55f * w; t.aRP = s * 0.55f * w
-            t.aLE = 0.15f + 0.45f * w; t.aRE = 0.15f + 0.45f * w
-            t.tPitch = 0.08f * w
-            t.aLR = 0.12f + MathUtils.sin(time * 1.8f) * 0.02f
-            t.aRR = 0.12f + MathUtils.sin(time * 1.8f) * 0.02f
-        }
-        val rate = if (attackTimer > 0f) 22f else 10f
-        pose.lerp(t, (rate * dt).coerceAtMost(1f))
-        updateTransforms()
-    }
-
-    private fun updateTransforms() {
-        val bob = if (!charging && attackTimer <= 0f) kotlin.math.abs(MathUtils.sin(walkPhase)) * 0.06f * walkAmount else 0f
-        root.setToTranslation(pos).rotateRad(Vector3.Y, heading)
-        pel.set(root).translate(0f, 1.03f - pose.crouch + bob, 0f)
-        pelvis.transform.set(pel)
-        tor.set(pel).rotateRad(Vector3.Y, pose.tYaw).rotateRad(Vector3.X, pose.tPitch)
-        torso.transform.set(tor).translate(0f, 0.47f, 0f)
-        belt.transform.set(tor).translate(0f, 0.1f, 0f)
-        head.transform.set(tor).translate(0f, 1.08f, 0.02f)
-        hair.transform.set(tor).translate(0f, 1.19f, -0.03f)
-        arm(1f, pose.aLP, pose.aLR, pose.aLE, uArmL, fArmL, hL, handL)
-        arm(-1f, pose.aRP, pose.aRR, pose.aRE, uArmR, fArmR, hR, handR)
-        leg(1f, pose.lLP, pose.lLR, pose.lLK, thighL, shinL, footL)
-        leg(-1f, pose.lRP, pose.lRR, pose.lRK, thighR, shinR, footR)
-    }
-
-    private fun arm(s: Float, pitch: Float, roll: Float, elbow: Float,
-                    upper: ModelInstance, fore: ModelInstance, hand: ModelInstance, out: Vector3) {
-        j1.set(tor).translate(0.41f * s, 0.78f, 0f).rotateRad(Vector3.Z, roll * s).rotateRad(Vector3.X, -pitch)
-        upper.transform.set(j1).translate(0f, -0.19f, 0f)
-        j2.set(j1).translate(0f, -0.38f, 0f).rotateRad(Vector3.X, -elbow)
-        fore.transform.set(j2).translate(0f, -0.18f, 0f)
-        hand.transform.set(j2).translate(0f, -0.38f, 0f)
-        hand.transform.getTranslation(out)
-    }
-
-    private fun leg(s: Float, pitch: Float, roll: Float, knee: Float,
-                    thigh: ModelInstance, shin: ModelInstance, foot: ModelInstance) {
-        j1.set(pel).translate(0.15f * s, -0.06f, 0f).rotateRad(Vector3.Z, roll * s).rotateRad(Vector3.X, -pitch)
-        thigh.transform.set(j1).translate(0f, -0.24f, 0f)
-        j2.set(j1).translate(0f, -0.48f, 0f).rotateRad(Vector3.X, knee)
-        shin.transform.set(j2).translate(0f, -0.23f, 0f)
-        foot.transform.set(j2).translate(0f, -0.46f, 0.07f)
-    }
-
-    fun render(batch: ModelBatch, env: Environment) {
-        for (i in instances) batch.render(i, env)
-    }
-
-    override fun dispose() {
-        models.forEach { it.dispose() }
-    }
+interface HeroListener {
+    fun footstep(x: Float, y: Float, z: Float, inWater: Boolean)
+    fun landed(x: Float, y: Float, z: Float, impact: Float, inWater: Boolean)
+    fun waterMotion(x: Float, z: Float, speed: Float)
 }
 
 fun lerpAngle(a: Float, b: Float, t: Float): Float {
@@ -265,4 +103,514 @@ fun lerpAngle(a: Float, b: Float, t: Float): Float {
     if (d > MathUtils.PI) d -= MathUtils.PI2
     if (d < -MathUtils.PI) d += MathUtils.PI2
     return a + d * t
+}
+
+/**
+ * Personaje articulado: controlador fisico (gravedad, salto, nado, resbalar en pendientes) y animacion
+ * procedural con cinematica inversa: los pies se plantan sobre el terreno, las manos alcanzan puntos objetivo
+ * y los resortes dan inercia. La capa es una tela simulada.
+ */
+class Hero(private val terrain: Terrain) : Disposable {
+    val pos = Vector3()
+    val vel = Vector3()
+    var heading = 0f
+    val handL = Vector3()
+    val handR = Vector3()
+    var onGround = true
+        private set
+    var swimming = false
+        private set
+    var depth = 0f
+        private set
+
+    var charging = false
+    var stance = Combo.DISPARO
+    var stanceSide = 0f
+    var chargeAmount = 0f
+    var element = Element.FUEGO
+        set(v) { field = v; applyColors() }
+    var listener: HeroListener? = null
+    var moveX = 0f
+    var moveZ = 0f
+    var jumpQueued = false
+    var moveLock = 0f
+    var dashT = 0f
+    private var dashVx = 0f
+    private var dashVz = 0f
+    val dashing get() = dashT > 0f
+    val cape = Cape(terrain)
+
+    // Estado de ataque
+    private var castT = 99f
+    private var castDur = 0.7f
+    private var castK: Array<CP> = castKeys(Element.FUEGO, Combo.DISPARO)
+    val isBusy get() = castT < castDur
+    private var castCombo = Combo.DISPARO
+
+    // Animacion
+    private val crouch = Spr(); private val lean = Spr(); private val twist = Spr(); private val roll = Spr()
+    private val pelvisOff = Spr()
+    private val hlS = Spr3(); private val hrS = Spr3()
+    private val footLz = Spr(); private val footRz = Spr(); private val footLx = Spr(); private val footRx = Spr()
+    private val liftLS = Spr()
+    private var phase = 0f
+    private var runAmt = 0f
+    private var time = 0f
+    private var liftedL = false
+    private var liftedR = false
+    private var airT = 0f
+
+    // Geometria
+    private val models = ArrayList<Model>()
+    private val tunic = ArrayList<ModelInstance>()
+    private lateinit var eyeMats: List<Material>
+    private val parts = ArrayList<ModelInstance>()
+    private val ball: Model
+    private val tube: Model
+    private val box: Model
+    private val chestI: ModelInstance; private val waistI: ModelInstance; private val pelvisI: ModelInstance
+    private val headI: ModelInstance; private val hairI: ModelInstance; private val buniI: ModelInstance
+    private val eyeL: ModelInstance; private val eyeR: ModelInstance; private val neckI: ModelInstance
+    private val upArm = Array(2) { ModelInstance(tubeDummy()) }
+    private val foreArm = Array(2) { ModelInstance(tubeDummy()) }
+    private val elbow = Array(2) { ModelInstance(tubeDummy()) }
+    private val handI = Array(2) { ModelInstance(tubeDummy()) }
+    private val shoulderI = Array(2) { ModelInstance(tubeDummy()) }
+    private val thigh = Array(2) { ModelInstance(tubeDummy()) }
+    private val shin = Array(2) { ModelInstance(tubeDummy()) }
+    private val knee = Array(2) { ModelInstance(tubeDummy()) }
+    private val footI = Array(2) { ModelInstance(tubeDummy()) }
+    private val beltI: ModelInstance
+
+    // Temporales
+    private val root = Matrix4(); private val pelvisM = Matrix4(); private val torsoM = Matrix4()
+    private val v1 = Vector3(); private val v2 = Vector3(); private val v3 = Vector3(); private val v4 = Vector3()
+    private val q1 = Quaternion(); private val sc = Vector3()
+    private val shoulderW = Array(2) { Vector3() }
+    private val elbowW = Array(2) { Vector3() }
+    private val hipW = Array(2) { Vector3() }
+    private val kneeW = Array(2) { Vector3() }
+    private val ankleW = Array(2) { Vector3() }
+    private val tgt = Vector3()
+    private val endW = Vector3()
+    private val yawM = Matrix4()
+    private val footLoc = arrayOf(Vector3(), Vector3())
+    private val offs = FloatArray(2)
+    private val pole = Vector3()
+    private val capeL = Vector3(); private val capeR = Vector3()
+    val footWorldL = Vector3(); val footWorldR = Vector3()
+
+    private val dummyModels = ArrayList<Model>()
+    private fun tubeDummy(): Model = dummyModel
+
+    companion object {
+        private val dummyModel: Model by lazy { ModelBuilder().createBox(1f, 1f, 1f, Material(), Usage.Position.toLong()) }
+        const val THIGH = 0.50f
+        const val SHIN = 0.48f
+        const val UPARM = 0.31f
+        const val FOREARM = 0.29f
+        const val STAND = 0.97f
+    }
+
+    init {
+        val mb = ModelBuilder()
+        val attrs = (Usage.Position or Usage.Normal).toLong()
+        fun mat(c: Color, shine: Float = 0.08f) = Material(ColorAttribute.createDiffuse(c), ColorAttribute.createSpecular(shine, shine, shine, 1f))
+        ball = mb.createSphere(1f, 1f, 1f, 16, 12, mat(Color.WHITE), attrs)
+        tube = mb.createCylinder(1f, 1f, 1f, 14, mat(Color.WHITE), attrs)
+        box = mb.createBox(1f, 1f, 1f, mat(Color.WHITE), attrs)
+        models += ball; models += tube; models += box
+
+        fun mk(m: Model, c: Color, isTunic: Boolean = false, shine: Float = 0.08f): ModelInstance {
+            val i = ModelInstance(m)
+            i.materials.first().set(ColorAttribute.createDiffuse(c), ColorAttribute.createSpecular(shine, shine, shine, 1f))
+            parts += i
+            if (isTunic) tunic += i
+            return i
+        }
+        val skin = Color(0.86f, 0.66f, 0.52f, 1f)
+        val pants = Color(0.20f, 0.19f, 0.23f, 1f)
+        val boots = Color(0.24f, 0.15f, 0.09f, 1f)
+        val hairC = Color(0.10f, 0.07f, 0.05f, 1f)
+        val leather = Color(0.34f, 0.23f, 0.12f, 1f)
+        pelvisI = mk(ball, pants); waistI = mk(tube, leather); chestI = mk(ball, Color.WHITE, true)
+        neckI = mk(tube, skin); headI = mk(ball, skin); hairI = mk(ball, hairC); buniI = mk(ball, hairC)
+        beltI = mk(tube, leather)
+        eyeL = mk(ball, Color(0.05f, 0.05f, 0.06f, 1f)); eyeR = mk(ball, Color(0.05f, 0.05f, 0.06f, 1f))
+        eyeMats = listOf(eyeL.materials.first(), eyeR.materials.first())
+        for (s in 0..1) {
+            shoulderI[s] = mk(ball, Color(0.2f, 0.17f, 0.15f, 1f), false, 0.2f)
+            upArm[s] = mk(tube, Color.WHITE, true); foreArm[s] = mk(tube, skin); elbow[s] = mk(ball, skin); handI[s] = mk(ball, skin)
+            thigh[s] = mk(tube, pants); shin[s] = mk(tube, pants); knee[s] = mk(ball, pants); footI[s] = mk(box, boots)
+        }
+        applyColors()
+        pos.y = terrain.heightAt(0f, 0f)
+    }
+
+    private fun applyColors() {
+        for (i in tunic) i.materials.first().set(ColorAttribute.createDiffuse(element.tunic))
+        cape.colorA.set(element.tunic).mul(0.9f); cape.colorA.a = 1f
+        cape.colorB.set(element.color).lerp(Color.WHITE, 0.15f); cape.colorB.a = 1f
+    }
+
+    // ---------------------------------------------------------------- control
+
+    fun playAttack(e: Element, c: Combo, duration: Float = 0.7f) {
+        castK = castKeys(e, c); castCombo = c
+        castT = 0f; castDur = duration
+    }
+
+    fun dash(dx: Float, dz: Float, speed: Float, dur: Float) {
+        val l = sqrt(dx * dx + dz * dz).coerceAtLeast(0.001f)
+        dashVx = dx / l * speed; dashVz = dz / l * speed; dashT = dur
+    }
+
+    fun face(dx: Float, dz: Float) { heading = MathUtils.atan2(dx, dz) }
+
+    fun knock(x: Float, y: Float, z: Float) { vel.add(x, y, z); onGround = false }
+
+    // ---------------------------------------------------------------- fisica
+
+    private val nrm = Vector3()
+
+    private fun physics(dt: Float) {
+        val ground = terrain.heightAt(pos.x, pos.z)
+        depth = WorldGen.WATER - ground
+        val wasSwim = swimming
+        swimming = depth > 1.15f
+        terrain.normalAt(pos.x, pos.z, nrm)
+        val mag = min(1f, sqrt(moveX * moveX + moveZ * moveZ))
+        var speed = 7.5f
+        if (swimming) speed *= 0.5f else if (depth > 0.2f) speed *= (1f - 0.45f * min(1f, depth / 1.15f))
+        if (moveLock > 0f) { speed = 0f; moveLock -= dt }
+        var dx = moveX * speed; var dz = moveZ * speed
+        // No se puede subir pendientes demasiado empinadas
+        val steep = onGround && nrm.y < 0.66f
+        if (steep) {
+            val hl = sqrt(nrm.x * nrm.x + nrm.z * nrm.z).coerceAtLeast(0.001f)
+            val dirx = nrm.x / hl; val dirz = nrm.z / hl
+            val up = -(dx * dirx + dz * dirz)
+            if (up > 0f) { dx += dirx * up; dz += dirz * up }
+        }
+        val accel = if (onGround || swimming) 42f else 7f
+        if (dashT > 0f) {
+            dashT -= dt
+            vel.x = dashVx; vel.z = dashVz
+        } else {
+            val ex = dx - vel.x; val ez = dz - vel.z
+            val el = sqrt(ex * ex + ez * ez)
+            val mc = accel * dt
+            if (el <= mc || el < 1e-5f) { vel.x = dx; vel.z = dz } else { vel.x += ex / el * mc; vel.z += ez / el * mc }
+        }
+
+        if (jumpQueued) {
+            jumpQueued = false
+            if (onGround || swimming) {
+                vel.y = if (swimming) 6.5f else 9.2f
+                onGround = false
+                if (swimming) listener?.landed(pos.x, WorldGen.WATER, pos.z, 6f, true)
+            }
+        }
+        if (!onGround && !swimming) vel.y -= 26f * dt
+        if (steep) {
+            // gravedad tangente: resbalar
+            val gy = -26f
+            val gn = gy * nrm.y
+            vel.x += (0f - nrm.x * gn) * dt * 0.9f
+            vel.z += (0f - nrm.z * gn) * dt * 0.9f
+            vel.y += (gy - nrm.y * gn) * dt * 0.0f
+        }
+        pos.x += vel.x * dt; pos.z += vel.z * dt; pos.y += vel.y * dt
+
+        // Arboles y rocas
+        terrain.forColliders(pos.x, pos.z, 0.38f) { c ->
+            val top = terrain.heightAt(c.x, c.z) + c.h
+            if (pos.y < top) {
+                v1.set(pos.x - c.x, 0f, pos.z - c.z)
+                val d = v1.len(); val rr = c.r + 0.38f
+                if (d < rr) {
+                    if (d < 1e-4f) v1.set(1f, 0f, 0f) else v1.scl(1f / d)
+                    pos.x = c.x + v1.x * rr; pos.z = c.z + v1.z * rr
+                    val vn = vel.x * v1.x + vel.z * v1.z
+                    if (vn < 0f) { vel.x -= v1.x * vn; vel.z -= v1.z * vn }
+                }
+            }
+        }
+
+        val g = terrain.heightAt(pos.x, pos.z)
+        depth = WorldGen.WATER - g
+        swimming = depth > 1.15f
+        if (swimming) {
+            val target = WorldGen.WATER - 1.0f
+            pos.y += (target - pos.y) * min(1f, 8f * dt)
+            vel.y *= 0.9f
+            if (vel.y > 0f) pos.y += vel.y * dt
+            onGround = false
+            if (!wasSwim) listener?.landed(pos.x, WorldGen.WATER, pos.z, max(2f, -vel.y), true)
+        } else if (pos.y <= g + 0.02f || (onGround && vel.y <= 0f && pos.y - g < 0.5f)) {
+            if (!onGround && vel.y < -6f) {
+                val imp = -vel.y
+                listener?.landed(pos.x, g, pos.z, imp, depth > 0.2f)
+                crouch.x += min(0.38f, imp * 0.022f)
+                lean.x += min(0.3f, imp * 0.012f)
+            }
+            pos.y = g
+            vel.y = 0f
+            onGround = true
+        } else onGround = false
+        if (onGround || swimming) airT = 0f else airT += dt
+        if (depth > 0.15f && (abs(vel.x) + abs(vel.z)) > 1f) listener?.waterMotion(pos.x, pos.z, sqrt(vel.x * vel.x + vel.z * vel.z))
+        if (mag > 0.1f && moveLock <= 0f && !charging && !isBusy) {
+            val want = MathUtils.atan2(moveX, moveZ)
+            heading = lerpAngle(heading, want, min(1f, 14f * dt))
+        }
+    }
+
+    // ---------------------------------------------------------------- animacion
+
+    private fun place(inst: ModelInstance, a: Vector3, b: Vector3, r: Float) {
+        v1.set(b).sub(a)
+        val len = v1.len()
+        if (len < 1e-4f) { inst.transform.idt().scale(0f, 0f, 0f); return }
+        v1.scl(1f / len)
+        if (v1.y < -0.9999f) q1.setFromAxis(1f, 0f, 0f, 180f) else q1.setFromCross(Vector3.Y, v1)
+        v2.set(a).add(b).scl(0.5f)
+        inst.transform.set(v2, q1, sc.set(r * 2f, len, r * 2f))
+    }
+
+    private fun blob(inst: ModelInstance, p: Vector3, rx: Float, ry: Float, rz: Float, m: Matrix4? = null) {
+        if (m == null) inst.transform.setToTranslation(p).scale(rx * 2f, ry * 2f, rz * 2f)
+        else inst.transform.set(m).setTranslation(p).scale(rx * 2f, ry * 2f, rz * 2f)
+    }
+
+    /** Cinematica inversa de 2 huesos. Devuelve la articulacion media en [mid]. */
+    private fun ik(root: Vector3, target: Vector3, l1: Float, l2: Float, pole: Vector3, mid: Vector3, end: Vector3) {
+        v3.set(target).sub(root)
+        var d = v3.len()
+        val maxD = (l1 + l2) * 0.999f
+        val minD = abs(l1 - l2) + 0.02f
+        if (d > maxD) d = maxD
+        if (d < minD) d = minD
+        if (v3.len() > 1e-5f) v3.nor() else v3.set(0f, -1f, 0f)
+        val a = (l1 * l1 - l2 * l2 + d * d) / (2f * d)
+        val h = sqrt(max(l1 * l1 - a * a, 0f))
+        v4.set(pole).mulAdd(v3, -pole.dot(v3))
+        if (v4.len2() < 1e-6f) v4.set(0f, 0f, 1f)
+        v4.nor()
+        mid.set(root).mulAdd(v3, a).mulAdd(v4, h)
+        end.set(root).mulAdd(v3, d)
+    }
+
+    private fun guard(e: Element, out: FloatArray) {
+        val t = time
+        when (e) {
+            Element.FUEGO -> { out[0] = 0.14f; out[1] = 0.0f; out[2] = 0.42f; out[3] = -0.14f; out[4] = 0.0f; out[5] = 0.42f; out[6] = 0.05f; out[7] = 0f; out[8] = 0.1f; out[9] = 0f }
+            Element.AIRE -> { val s = MathUtils.sin(t * 5f) * 0.08f
+                out[0] = 0.5f; out[1] = 0.15f + s; out[2] = 0.3f; out[3] = -0.5f; out[4] = 0.15f - s; out[5] = 0.3f; out[6] = -0.05f; out[7] = 0f; out[8] = 0.05f; out[9] = 0f }
+            Element.TIERRA -> { out[0] = 0.32f; out[1] = -0.12f; out[2] = 0.28f; out[3] = -0.32f; out[4] = -0.12f; out[5] = 0.28f; out[6] = 0.1f; out[7] = 0f; out[8] = 0.28f; out[9] = 0f }
+            Element.AGUA -> { val s = MathUtils.sin(t * 3.5f)
+                out[0] = 0.3f + s * 0.06f; out[1] = 0.28f; out[2] = 0.42f; out[3] = -0.15f; out[4] = -0.12f - s * 0.05f; out[5] = 0.46f; out[6] = 0.05f; out[7] = s * 0.12f; out[8] = 0.12f; out[9] = 0f }
+        }
+    }
+
+    private val gk = FloatArray(10)
+
+    private fun animate(dt: Float) {
+        time += dt
+        val sp = sqrt(vel.x * vel.x + vel.z * vel.z)
+        val spNorm = min(1f, sp / 7.5f)
+        runAmt = lerp(runAmt, if (onGround && !charging) spNorm else 0f, min(1f, 10f * dt))
+        if (onGround && !charging && !isBusy || swimming) {
+            val amp = 0.35f + 0.45f * spNorm
+            phase += dt * (sp / (0.64f * amp)).coerceAtMost(26f)
+        }
+        if (castT < castDur) castT += dt
+
+        // objetivos base
+        var crouchT = 0f; var leanT = 0.16f * runAmt; var twistT = 0f; var rollT = 0f
+        var hl0 = 0.30f; var hl1 = -0.24f + 0.06f * runAmt; var hl2 = 0.04f
+        var hr0 = -0.30f; var hr1 = hl1; var hr2 = 0.04f
+        var lunge = 0f; var stomp = 0f; var wide = 0f
+        var handF = 12f; var handD = 0.8f
+        val amp = 0.35f + 0.45f * spNorm
+        var lz = 0f; var rz = 0f
+        var liftL = 0f; var liftR = 0f
+
+        if (swimming) {
+            leanT = 0.5f
+            val s = MathUtils.sin(time * 6f)
+            hl2 = 0.35f + 0.3f * s; hl1 = 0.08f + 0.2f * MathUtils.cos(time * 6f)
+            hr2 = 0.35f - 0.3f * s; hr1 = 0.08f - 0.2f * MathUtils.cos(time * 6f)
+            lz = 0.12f * s; rz = -0.12f * s
+            liftL = 0.1f; liftR = 0.1f
+        } else if (!onGround) {
+            // en el aire: piernas recogidas y brazos arriba
+            val up = if (vel.y > 0f) 1f else 0.3f
+            liftL = 0.30f; liftR = 0.22f
+            lz = 0.22f; rz = -0.12f
+            hl0 = 0.42f; hr0 = -0.42f; hl1 = 0.1f + 0.3f * up; hr1 = hl1; hl2 = 0.0f; hr2 = 0.0f
+            leanT = 0.1f
+        } else {
+            val pl = phase
+            val pr = phase + MathUtils.PI
+            lz = amp * MathUtils.cos(pl) * runAmt
+            rz = amp * MathUtils.cos(pr) * runAmt
+            liftL = max(0f, -MathUtils.sin(pl)) * (0.12f + 0.3f * spNorm) * runAmt
+            liftR = max(0f, -MathUtils.sin(pr)) * (0.12f + 0.3f * spNorm) * runAmt
+            hl2 = 0.04f - lz * 0.55f; hr2 = 0.04f - rz * 0.55f
+            hl1 += 0.04f * runAmt; hr1 += 0.04f * runAmt
+            // respiracion en reposo
+            val br = MathUtils.sin(time * 1.9f) * 0.012f
+            hl1 += br; hr1 += br
+            crouchT = 0.015f * (1f - runAmt) * MathUtils.sin(time * 1.9f)
+            rollT = -(moveX * cosH() - moveZ * sinH()) * 0.0f
+        }
+
+        if (charging && !isBusy) {
+            guard(element, gk)
+            hl0 = gk[0]; hl1 = gk[1]; hl2 = gk[2]; hr0 = gk[3]; hr1 = gk[4]; hr2 = gk[5]
+            leanT = gk[6]; twistT = gk[7]; crouchT = gk[8]
+            // la postura de PIES depende del joystick izquierdo
+            when (stance) {
+                Combo.DISPARO -> {}
+                Combo.POTENTE -> { lunge = 0.9f; crouchT += 0.1f; leanT += 0.12f }
+                Combo.AREA -> { wide = 0.7f; crouchT += 0.18f }
+                Combo.IMPULSO -> { twistT += -0.4f * stanceSide; wide = 0.35f; crouchT += 0.08f; leanT += 0.1f; rollT = 0.12f * stanceSide }
+            }
+            handF = 14f
+            val p = chargeAmount
+            crouchT += 0.06f * p
+        } else if (isBusy) {
+            val t = (castT / castDur).coerceIn(0f, 1f)
+            val k = castK
+            val from: CP; val to: CP; val u: Float
+            when {
+                t < 0.30f -> { from = k[2]; to = k[0]; u = smooth(0f, 0.30f, t); handF = 16f; handD = 0.9f }
+                t < 0.50f -> { from = k[0]; to = k[1]; u = smooth(0.30f, 0.50f, t); handF = 34f; handD = 0.55f }
+                else -> { from = k[1]; to = k[2]; u = smooth(0.50f, 1f, t); handF = 12f; handD = 0.8f }
+            }
+            hl0 = lerp(from.hl[0], to.hl[0], u); hl1 = lerp(from.hl[1], to.hl[1], u); hl2 = lerp(from.hl[2], to.hl[2], u)
+            hr0 = lerp(from.hr[0], to.hr[0], u); hr1 = lerp(from.hr[1], to.hr[1], u); hr2 = lerp(from.hr[2], to.hr[2], u)
+            leanT = lerp(from.lean, to.lean, u); twistT = lerp(from.twist, to.twist, u)
+            crouchT = lerp(from.crouch, to.crouch, u); lunge = lerp(from.lunge, to.lunge, u); stomp = lerp(from.stomp, to.stomp, u)
+            if (castCombo == Combo.AREA) wide = 0.5f
+        }
+
+        // pies: ensanchar, adelantar, pisar fuerte
+        lz += lunge * 0.42f; rz -= lunge * 0.34f
+        if (isBusy && castCombo == Combo.DISPARO && stomp > 0f) liftL = max(liftL, 0.42f * stomp)
+
+        val fq = 20f
+        crouch.step(crouchT, dt, 14f, 0.75f); lean.step(leanT, dt, 12f, 0.7f)
+        twist.step(twistT, dt, handF * 0.9f, handD); roll.step(rollT, dt, 10f, 0.8f)
+        hlS.step(hl0, hl1, hl2, dt, handF, handD); hrS.step(hr0, hr1, hr2, dt, handF, handD)
+        footLz.step(lz, dt, fq, 1f); footRz.step(rz, dt, fq, 1f)
+        footLx.step(0.14f + wide * 0.22f, dt, 14f, 1f); footRx.step(0.14f + wide * 0.22f, dt, 14f, 1f)
+        liftLS.step(liftL, dt, 24f, 0.9f)
+
+        // ---- esqueleto
+        root.setToTranslation(pos).rotateRad(Vector3.Y, heading)
+        // posicion de pies en el mundo (para ajustar al terreno)
+        footLoc[0].set(footLx.x, 0f, footLz.x)
+        footLoc[1].set(-footRx.x, 0f, footRz.x)
+        for (s in 0..1) {
+            v1.set(footLoc[s]).mul(root)
+            val gy = if (swimming) WorldGen.WATER - 1.0f else terrain.heightAt(v1.x, v1.z)
+            offs[s] = gy - pos.y
+            (if (s == 0) footWorldL else footWorldR).set(v1.x, gy, v1.z)
+        }
+        val lowOff = min(offs[0], offs[1])
+        pelvisOff.step((lowOff * 0.85f).coerceIn(-0.45f, 0.1f), dt, 12f, 1f)
+        val bob = if (onGround && runAmt > 0.05f) abs(MathUtils.sin(phase)) * 0.05f * runAmt else 0f
+        val pelvisY = STAND - crouch.x + bob + pelvisOff.x
+        pelvisM.set(root).translate(0f, pelvisY, 0f)
+            .rotateRad(Vector3.Y, twist.x * 0.35f).rotateRad(Vector3.X, lean.x * 0.25f).rotateRad(Vector3.Z, roll.x * 0.4f)
+        torsoM.set(pelvisM).translate(0f, 0.12f, 0f)
+            .rotateRad(Vector3.Y, twist.x * 0.65f).rotateRad(Vector3.X, lean.x * 0.75f).rotateRad(Vector3.Z, roll.x * 0.6f)
+
+        // ---- piernas
+        for (s in 0..1) {
+            val sx = if (s == 0) 1f else -1f
+            hipW[s].set(sx * 0.13f, -0.02f, 0f).mul(pelvisM)
+            val lift = if (s == 0) liftLS.x else liftR
+            tgt.set(footLoc[s]).mul(root)
+            val gy = if (swimming) WorldGen.WATER - 1.0f else terrain.heightAt(tgt.x, tgt.z)
+            tgt.y = gy + 0.085f + lift
+            yawM.idt().rotateRad(Vector3.Y, heading + twist.x * 0.35f)
+            pole.set(sx * 0.12f, 0f, 1f).mul(yawM)
+            ik(hipW[s], tgt, THIGH, SHIN, pole, kneeW[s], ankleW[s])
+            place(thigh[s], hipW[s], kneeW[s], 0.085f)
+            place(shin[s], kneeW[s], ankleW[s], 0.07f)
+            blob(knee[s], kneeW[s], 0.085f, 0.085f, 0.085f)
+            // pie: caja orientada con el pelvis y apuntada hacia adelante
+            v1.set(ankleW[s]).add(0f, -0.045f, 0f)
+            footI[s].transform.idt().translate(v1).rotateRad(Vector3.Y, heading + twist.x * 0.35f)
+                .translate(0f, 0f, 0.07f).rotateRad(Vector3.X, -lift * 0.7f).scale(0.14f, 0.09f, 0.30f)
+            val lifted = lift > 0.05f
+            if (s == 0) { if (liftedL && !lifted) listener?.footstep(footWorldL.x, footWorldL.y, footWorldL.z, depth > 0.2f); liftedL = lifted }
+            else { if (liftedR && !lifted) listener?.footstep(footWorldR.x, footWorldR.y, footWorldR.z, depth > 0.2f); liftedR = lifted }
+        }
+
+        // ---- torso, cuello, cabeza
+        v1.set(0f, 0.02f, 0f).mul(pelvisM); v2.set(0f, 0.20f, 0f).mul(torsoM)
+        place(waistI, v1, v2, 0.15f)
+        blob(pelvisI, v1.set(0f, 0.02f, 0f).mul(pelvisM), 0.19f, 0.13f, 0.14f, pelvisM)
+        v1.set(0f, 0.24f, 0f).mul(torsoM)
+        blob(chestI, v1, 0.21f, 0.26f, 0.14f, torsoM)
+        v1.set(0f, 0.09f, 0f).mul(torsoM); v2.set(0f, 0.12f, 0f).mul(torsoM)
+        beltI.transform.set(torsoM).translate(0f, 0.04f, 0f).scale(0.33f, 0.07f, 0.24f)
+        v1.set(0f, 0.50f, 0f).mul(torsoM); v2.set(0f, 0.64f, 0.015f).mul(torsoM)
+        place(neckI, v1, v2, 0.05f)
+        v1.set(0f, 0.78f, 0.02f).mul(torsoM)
+        blob(headI, v1, 0.11f, 0.13f, 0.12f, torsoM)
+        blob(hairI, v2.set(0f, 0.82f, -0.015f).mul(torsoM), 0.125f, 0.12f, 0.13f, torsoM)
+        blob(buniI, v2.set(0f, 0.9f, -0.12f).mul(torsoM), 0.05f, 0.05f, 0.05f, torsoM)
+        for (s in 0..1) {
+            val sx = if (s == 0) 1f else -1f
+            blob(if (s == 0) eyeL else eyeR, v2.set(sx * 0.045f, 0.79f, 0.108f).mul(torsoM), 0.016f, 0.016f, 0.012f, torsoM)
+        }
+        val glow = if (charging || isBusy) 1f else 0f
+        for (m in eyeMats) m.set(ColorAttribute.createEmissive(element.color.r * glow, element.color.g * glow, element.color.b * glow, 1f))
+
+        // ---- brazos con cinematica inversa
+        for (s in 0..1) {
+            val sx = if (s == 0) 1f else -1f
+            shoulderW[s].set(sx * 0.255f, 0.45f, 0f).mul(torsoM)
+            val h = if (s == 0) hlS else hrS
+            tgt.set(h.x.x, 0.30f + h.y.x, h.z.x).mul(torsoM)
+            pole.set(sx * 0.7f, -1f, -0.5f).rot(torsoM)
+            ik(shoulderW[s], tgt, UPARM, FOREARM, pole, elbowW[s], endW)
+            (if (s == 0) handL else handR).set(endW)
+            blob(shoulderI[s], shoulderW[s], 0.075f, 0.065f, 0.075f)
+            place(upArm[s], shoulderW[s], elbowW[s], 0.058f)
+            place(foreArm[s], elbowW[s], endW, 0.048f)
+            blob(elbow[s], elbowW[s], 0.052f, 0.052f, 0.052f)
+            blob(handI[s], endW, 0.062f, 0.062f, 0.062f)
+        }
+
+        // ---- capa
+        capeL.set(0.2f, 0.47f, -0.14f).mul(torsoM)
+        capeR.set(-0.2f, 0.47f, -0.14f).mul(torsoM)
+        cape.update(dt, capeL, capeR, torsoM, wind.x * 2f - vel.x * 3.5f, wind.y * 2f - vel.z * 3.5f, 0f, 0f)
+    }
+
+    private val wind = com.badlogic.gdx.math.Vector2(0.6f, 0.25f)
+    private fun cosH() = MathUtils.cos(heading)
+    private fun sinH() = MathUtils.sin(heading)
+
+    fun update(dt: Float) {
+        val h = dt.coerceAtMost(1f / 30f)
+        physics(h)
+        animate(h)
+    }
+
+    fun render(batch: ModelBatch, env: Environment) {
+        for (i in parts) batch.render(i, env)
+    }
+
+    override fun dispose() {
+        models.forEach { it.dispose() }
+        dummyModel.dispose()
+        cape.dispose()
+    }
 }

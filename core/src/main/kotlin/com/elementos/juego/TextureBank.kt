@@ -27,7 +27,7 @@ class TextureBank : Disposable {
     val sand = load("sand", 256) { u, v, c -> sand(u, v, c) }
     val bark = load("bark", 128) { u, v, c -> bark(u, v, c) }
     val leaves = load("leaves", 128) { u, v, c -> leaves(u, v, c) }
-    val particle: Texture = makeParticle()
+    val particle: Texture = makeAtlas()
 
     private fun load(name: String, size: Int, gen: (Float, Float, Color) -> Unit): Texture {
         for (ext in listOf("jpg", "png")) {
@@ -57,19 +57,31 @@ class TextureBank : Disposable {
         all += t
     }
 
-    private fun makeParticle(): Texture {
-        val s = 64
-        val pm = Pixmap(s, s, Pixmap.Format.RGBA8888)
-        for (y in 0 until s) for (x in 0 until s) {
-            val dx = (x + 0.5f) / s * 2f - 1f
-            val dy = (y + 0.5f) / s * 2f - 1f
-            val d = sqrt(dx * dx + dy * dy).coerceAtMost(1f)
-            val a = (1f - d) * (1f - d)
-            pm.drawPixel(x, y, Color.rgba8888(1f, 1f, 1f, a))
+    /** Atlas de efectos 2x2: 0 humo/polvo, 1 llama, 2 chispa, 3 estela de viento. */
+    private fun makeAtlas(): Texture {
+        val s = 256
+        val pm = Pixmap(s * 2, s * 2, Pixmap.Format.RGBA8888)
+        for (ty in 0..1) for (tx in 0..1) for (py in 0 until s) for (px in 0 until s) {
+            val u = (px + 0.5f) / s * 2f - 1f
+            val v = 1f - (py + 0.5f) / s * 2f
+            val r = sqrt(u * u + v * v)
+            val a = when (ty * 2 + tx) {
+                0 -> smooth(1f, 0.15f, r + (Noise.fbm(u * 2.2f + 5f, v * 2.2f + 5f, 4, 60) - 0.5f) * 0.8f)
+                1 -> {
+                    val t = (v + 1f) / 2f
+                    val w = 0.72f * kotlin.math.sin(Math.PI.toFloat() * Math.pow(t.toDouble(), 0.45).toFloat()) * (1f - 0.3f * t)
+                    val n = Noise.fbm(u * 3f + t * 2f, t * 4f, 3, 61)
+                    val d = kotlin.math.abs(u) + (n - 0.5f) * 0.4f * t
+                    if (w < 0.01f) 0f else smooth(w + 0.08f, w * 0.35f, d) * smooth(0f, 0.06f, t)
+                }
+                2 -> kotlin.math.exp(-r * r * 9f) * smooth(1f, 0.75f, r)
+                else -> smooth(1f, 0.55f, kotlin.math.abs(u)) * kotlin.math.exp(-v * v * 55f) * (0.55f + 0.45f * Noise.value(u * 6f + 9f, 3f, 62))
+            }
+            pm.drawPixel(tx * s + px, ty * s + py, Color.rgba8888(1f, 1f, 1f, a.coerceIn(0f, 1f)))
         }
-        val t = Texture(pm)
+        val t = Texture(pm, true)
         pm.dispose()
-        t.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+        t.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear)
         all += t
         return t
     }

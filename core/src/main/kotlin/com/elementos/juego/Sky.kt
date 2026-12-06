@@ -73,11 +73,6 @@ void main() {
 """
 
 private const val FS = """
-uniform vec3 u_sunDir;
-uniform vec3 u_sunColor;
-uniform vec3 u_skyTop;
-uniform vec3 u_skyHorizon;
-uniform float u_time;
 varying vec3 v_dir;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }

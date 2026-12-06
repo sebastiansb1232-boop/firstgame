@@ -26,6 +26,7 @@ class Hud : Disposable {
     private var h = 1f
     private var btnR = 40f
     private val btnPos = Array(4) { Vector2() }
+    private val jumpPos = Vector2()
     lateinit var controls: Controls
 
     fun resize(width: Int, height: Int) {
@@ -38,10 +39,12 @@ class Hud : Disposable {
         controls.right.center.set(w - r * 1.7f, r * 1.7f)
         btnR = h * 0.055f
         for (i in 0..3) btnPos[i].set(w - btnR * 1.4f - (3 - i) * btnR * 2.5f, h - btnR * 1.5f)
+        jumpPos.set(w - r * 1.7f, controls.right.center.y + r * 2.5f)
         font.data.setScale((h / 720f * 1.35f).coerceAtLeast(1f))
     }
 
     fun buttonAt(x: Float, y: Float): Int {
+        if (jumpPos.dst(x, y) < btnR * 1.5f) return 4
         for (i in 0..3) if (btnPos[i].dst(x, y) < btnR * 1.25f) return i
         return -1
     }
@@ -61,6 +64,8 @@ class Hud : Disposable {
             shapes.color = Color(e.color.r * 0.8f, e.color.g * 0.8f, e.color.b * 0.8f, 0.9f)
             shapes.circle(p.x, p.y, btnR, 32)
         }
+        shapes.color = Color(1f, 1f, 1f, 0.28f)
+        shapes.circle(jumpPos.x, jumpPos.y, btnR * 1.3f, 32)
         // Carga de las manos
         if (charge > 0f) {
             val c = controls.right.center
@@ -88,8 +93,10 @@ class Hud : Disposable {
         font.color = Color(1f, 1f, 1f, 0.85f)
         font.draw(batch, info, lh, h - lh * 2.4f)
         font.color = Color.WHITE
-        font.draw(batch, "PIES", controls.left.center.x - controls.left.radius, controls.left.center.y + controls.left.radius * 1.35f)
-        font.draw(batch, "MANOS", controls.right.center.x - controls.right.radius, controls.right.center.y + controls.right.radius * 1.35f)
+        font.draw(batch, "PIES", controls.left.center.x - controls.left.radius, controls.left.center.y - controls.left.radius * 1.2f)
+        font.draw(batch, "MANOS", controls.right.center.x - controls.right.radius, controls.right.center.y - controls.right.radius * 1.2f)
+        layout.setText(font, "SALTO", Color.WHITE, 0f, Align.center, false)
+        font.draw(batch, layout, jumpPos.x, jumpPos.y + lh * 0.4f)
         if (hint.isNotEmpty()) {
             val o = font.lineHeight * 0.08f
             layout.setText(font, hint, Color(0f, 0f, 0f, 0.8f), 0f, Align.center, false)

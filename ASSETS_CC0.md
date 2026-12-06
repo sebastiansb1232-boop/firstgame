@@ -3,7 +3,7 @@
 CC0 = dominio público: puedes usarlos en tu juego, incluso para venderlo en Play Store, sin atribución.
 
 ## 1. Texturas del paisaje (las más importantes)
-Descarga la versión **1K JPG** y copia solo el mapa de color (*Diffuse / Color / Albedo*) en
+Descarga la versión **1K JPG** (1024×1024, tamaño potencia de 2; en Android otros tamaños pueden fallar) y copia solo el mapa de color (*Diffuse / Color / Albedo*) en
 `assets/textures/` con el nombre indicado. Usa imágenes cuadradas (1024×1024 va perfecto).
 
 | Archivo en `assets/textures/` | Poly Haven (sugerido) | Alternativa en ambientCG |
