@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,3 +27,13 @@ jobs:
         with:
           name: MaestroElementos-apk
           path: android/build/outputs/apk/debug/*.apk
+      - name: Publicar APK en Releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/build/outputs/apk/debug/*.apk MaestroElementos.apk
+          gh release delete apk-latest --yes --cleanup-tag || true
+          gh release create apk-latest MaestroElementos.apk \
+            --title "Maestro de los Elementos (APK)" \
+            --notes "APK de prueba (debug). Descargalo e instalalo en tu Android."
