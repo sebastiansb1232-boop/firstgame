@@ -80,7 +80,7 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
         val LAKE_CENTER: Vector2 = WorldGen.LAKE_CENTER
         private val CELLS = intArrayOf(32, 8, 4)
         private val SKIRT = floatArrayOf(2.5f, 7f, 12f)
-        private const val T0 = 3.5f
+        private val T0: Float get() = Quality.t0
         private const val T1 = 7.5f
         private const val T2 = 11.5f
         const val MAX_RIPPLES = 6
@@ -92,7 +92,6 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
     private val treeCache = HashMap<Long, ArrayList<Tree>>()
     private val groundShader = Lighting.compile(GROUND_VS, GROUND_FS)
     private val treeShader = Lighting.compile(TREE_VS, TREE_FS)
-    private val GRASS_R = 70f
     private val waterShader = Lighting.compile(WATER_VS, WATER_FS)
     var treeListener: ((Tree) -> Unit)? = null
     private var time = 0f
@@ -511,7 +510,7 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
     private fun buildGrass(c: Chunk): Mesh? {
         val buf = MeshBuf()
         val rng = Random((c.cx * 73856093L) xor (c.cz * 19349663L) xor 0x5bd1e995L)
-        val n = 2800
+        val n = Quality.grassN
         for (i in 0 until n) {
             val x = c.cx * SIZE + rng.nextFloat() * SIZE; val z = c.cz * SIZE + rng.nextFloat() * SIZE
             val r1 = rng.nextFloat(); val r2 = rng.nextFloat(); val r3 = rng.nextFloat(); val r4 = rng.nextFloat()
@@ -596,6 +595,7 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
         groundShader.setUniformi("u_rockN", 7)
         groundShader.setUniformi("u_litter", 5)
         groundShader.setUniformi("u_dirt", 8)
+        groundShader.setUniformf("u_q", if (Quality.detail) 1f else 0f)
         light.apply(groundShader, cam)
         for (c in chunks.values) {
             val m = c.ground ?: continue
@@ -623,13 +623,19 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
         for (c in chunks.values) { val m = c.leaf ?: continue; if (visible(cam, c)) m.render(treeShader, GL20.GL_TRIANGLES) }
         tex.cards.bind(5)
         treeShader.setUniformf("u_card", 1f)
-        for (c in chunks.values) { val m = c.card ?: continue; if (visible(cam, c)) m.render(treeShader, GL20.GL_TRIANGLES) }
+        val cr = Quality.cardsR + 45f
+        if (Quality.cardsR > 0f) for (c in chunks.values) {
+            val m = c.card ?: continue
+            val dx = c.cx * SIZE + SIZE / 2f - cam.position.x; val dz = c.cz * SIZE + SIZE / 2f - cam.position.z
+            if (dx * dx + dz * dz < cr * cr && visible(cam, c)) m.render(treeShader, GL20.GL_TRIANGLES)
+        }
         // pasto cercano
         var built = 0
         for (c in chunks.values) {
             val ccx = c.cx * SIZE + SIZE / 2f; val ccz = c.cz * SIZE + SIZE / 2f
             val dx = ccx - cam.position.x; val dz = ccz - cam.position.z
-            if (dx * dx + dz * dz > GRASS_R * GRASS_R) { if (c.grass != null) { c.grass?.dispose(); c.grass = null }; continue }
+            val gr = Quality.grassR
+            if (gr <= 0f || dx * dx + dz * dz > gr * gr) { if (c.grass != null) { c.grass?.dispose(); c.grass = null }; continue }
             if ((c.grass == null || c.grassStamp != c.lastBuild) && built < 1 && c.lod == 0 && !c.dirty) {
                 c.grass?.dispose(); c.grass = buildGrass(c); c.grassStamp = c.lastBuild; built++
             }
@@ -659,6 +665,7 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0)
         waterShader.bind()
         waterShader.setUniformi("u_wn", 1)
+        waterShader.setUniformf("u_q", if (Quality.detail) 1f else 0f)
         waterShader.setUniformMatrix("u_projView", cam.combined)
         light.apply(waterShader, cam)
         waterShader.setUniform4fv("u_ripple", ripples, 0, MAX_RIPPLES * 4)
@@ -703,6 +710,7 @@ uniform sampler2D u_snow;
 uniform sampler2D u_sand;
 uniform sampler2D u_grassN;
 uniform sampler2D u_rockN;
+uniform float u_q;
 uniform sampler2D u_litter;
 uniform sampler2D u_dirt;
 varying vec3 v_pos;
@@ -727,6 +735,7 @@ void main() {
 
     vec3 g = tex2(u_grass, p);
     // variacion a gran escala (rompe el patron repetido), parches de tierra y hojarasca
+    if (u_q > 0.5) {
     float mac = texture2D(u_grass, p * 0.0043).g;
     float mac2 = texture2D(u_grass, p * 0.013 + 0.37).r;
     g *= 0.72 + 0.62 * mac;
@@ -737,6 +746,7 @@ void main() {
     vec3 litC = mix(texture2D(u_litter, p * 0.34).rgb, texture2D(u_litter, p * 0.083).rgb, 0.4) * 1.1;
     float litM = smoothstep(0.25, 0.7, v_tint.z) * smoothstep(0.32, 0.55, mac2 + mac * 0.4) * (1.0 - smoothstep(35.0, 80.0, length(v_pos - u_camPos)) * 0.4);
     g = mix(g, litC * vec3(0.85, 0.85, 0.8), clamp(litM * 0.55, 0.0, 0.6));
+    }
     vec3 sa = tex2(u_sand, p);
     vec3 sn = texture2D(u_snow, p * 0.12).rgb;
     vec3 w = pow(abs(n), vec3(4.0));
@@ -746,6 +756,7 @@ void main() {
            + texture2D(u_rock, v_pos.xy * 0.22).rgb * w.z;
 
     // relieve por mapas de normales (vista cercana)
+    if (u_q > 0.5) {
     float nearK = 1.0 - smoothstep(25.0, 90.0, length(v_pos - u_camPos));
     vec2 nmG = nm2(u_grassN, p);
     vec3 rx = texture2D(u_rockN, v_pos.zy * 0.22).xyz * 2.0 - 1.0;
@@ -756,6 +767,7 @@ void main() {
     float rk = clamp(rockW0, 0.0, 1.0);
     vec3 bump = vec3(nmG.x, 0.0, nmG.y) * 0.55 * (1.0 - rk) + nRock * 0.9 * rk;
     n = normalize(n + bump * nearK);
+    }
     float rockW = smoothstep(0.17, 0.38, slope) + smoothstep(55.0, 85.0, h) * 0.5;
     float snowLine = 62.0 + (r.r - 0.45) * 18.0;
     float snowW = smoothstep(snowLine, snowLine + 14.0, h) * (1.0 - smoothstep(0.38, 0.65, slope));
@@ -861,6 +873,7 @@ void main() {
 private const val WATER_FS = """
 uniform vec4 u_ripple[6];
 uniform sampler2D u_wn;
+uniform float u_q;
 varying vec3 v_pos;
 varying float v_depth;
 
@@ -880,9 +893,12 @@ void main() {
     float nearW = 1.0 - smoothstep(25.0, 110.0, dcam);
     // olas finas reales: dos capas de normales desplazandose en direcciones distintas
     vec2 w1 = texture2D(u_wn, p * 0.083 + vec2(u_time * 0.021, u_time * 0.013)).xy * 2.0 - 1.0;
+    g += w1 * 0.11;
+    if (u_q > 0.5) {
     vec2 w2 = texture2D(u_wn, p * 0.31 + vec2(-u_time * 0.037, u_time * 0.029)).xy * 2.0 - 1.0;
     vec2 w3 = texture2D(u_wn, p * 1.13 + vec2(u_time * 0.05, -u_time * 0.04)).xy * 2.0 - 1.0;
-    g += w1 * 0.11 + w2 * 0.07 * (0.35 + 0.65 * nearW) + w3 * 0.045 * nearW;
+    g += w2 * 0.07 * (0.35 + 0.65 * nearW) + w3 * 0.045 * nearW;
+    }
     g += nearW * (wave(p, vec2(0.95, 0.3), 14.0, 6.3, 0.010) + wave(p, vec2(-0.3, 0.95), 19.0, 7.9, 0.008) + wave(p, vec2(0.7, -0.7), 27.0, 9.7, 0.006));
     for (int i = 0; i < 6; i++) {
         vec4 rp = u_ripple[i];

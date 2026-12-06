@@ -83,6 +83,7 @@ class ElementosGame : ApplicationAdapter(), HeroListener {
         Gdx.input.inputProcessor = controls
         hero.listener = this
 
+        Quality.set(1)
         var sx = 0f; var sz = 0f
         try { System.getenv("ELEM_START")?.split(",")?.let { sx = it[0].toFloat(); sz = it[1].toFloat() } } catch (e: Throwable) {}
         terrain.update(sx, sz, 0f, 1e9f, 1.6f)
@@ -228,6 +229,7 @@ class ElementosGame : ApplicationAdapter(), HeroListener {
     }
 
     override fun render() {
+        Quality.frame(Gdx.graphics.deltaTime)
         val dt = Gdx.graphics.deltaTime.coerceAtMost(1f / 30f)
         update(dt)
         light.finalizeLights(cam)

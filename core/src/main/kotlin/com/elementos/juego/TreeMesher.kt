@@ -174,7 +174,7 @@ object TreeMesher {
             for (k in 0..5) {
                 val yb = 1.3f + k * 0.95f
                 val rr = 2.6f * (1f - k * 0.15f)
-                val m = if (k == 5) 5 else 9
+                val m = if (k == 5) 4 else 7
                 for (j in 0 until m) {
                     val a = (j + rnd.nextFloat() * 0.6f) * MathUtils.PI2 / m + k * 0.7f
                     val ca = MathUtils.cos(a); val sa = MathUtils.sin(a)
@@ -195,10 +195,10 @@ object TreeMesher {
                 val a = rnd.nextFloat() * MathUtils.PI2
                 blob(leaf, bx + MathUtils.cos(a) * 1.4f, 3.4f + rnd.nextFloat() * 1.2f, MathUtils.sin(a) * 1.4f, 1.6f + rnd.nextFloat() * 0.4f, t.seed + k + 1)
             }
-            leafCards(cards, bx, 3.9f, 0f, 2.7f, 46, rnd, 1.9f)
+            leafCards(cards, bx, 3.9f, 0f, 2.7f, 26, rnd, 2.2f)
             for (k in 0..2) {
                 val a = rnd.nextFloat() * MathUtils.PI2
-                leafCards(cards, bx + MathUtils.cos(a) * 1.5f, 3.6f + rnd.nextFloat() * 1.0f, MathUtils.sin(a) * 1.5f, 1.9f, 14, rnd, 1.7f)
+                leafCards(cards, bx + MathUtils.cos(a) * 1.5f, 3.6f + rnd.nextFloat() * 1.0f, MathUtils.sin(a) * 1.5f, 1.9f, 7, rnd, 2.0f)
             }
         }
     }
