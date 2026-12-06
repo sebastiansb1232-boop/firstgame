@@ -13,7 +13,7 @@ con las **manos** (joystick derecho).
 ## Cómo abrirlo y ejecutarlo
 1. Abre Android Studio → **File › Open** → elige la carpeta `ElementosGame` (la que tiene `settings.gradle.kts`).
 2. Espera a que termine el *Gradle Sync* (la primera vez descarga libGDX y Gradle; necesita internet).
-   - Si te pide instalar el **Android SDK 35** o actualizar el plugin, acepta.
+   - Si te pide instalar el **Android SDK 36** o actualizar el plugin, acepta.
    - JDK: usa el que trae Android Studio (17 o 21).
 3. Arriba elige la configuración **android** y tu teléfono (con *Depuración USB*) o un emulador, y pulsa ▶.
 4. (Opcional, PC) En la terminal de Android Studio: `gradlew lwjgl3:run` (Windows: `.\gradlew.bat lwjgl3:run`).
