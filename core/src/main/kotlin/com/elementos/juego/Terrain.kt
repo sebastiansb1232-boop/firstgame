@@ -43,6 +43,9 @@ class Chunk(val cx: Int, val cz: Int) {
     var water: Mesh? = null
     var bark: Mesh? = null
     var leaf: Mesh? = null
+    var card: Mesh? = null
+    var grass: Mesh? = null
+    var grassStamp = -99f
     var dirty = false
     var treesDirty = false
     var lastBuild = -10f
@@ -58,6 +61,8 @@ class Chunk(val cx: Int, val cz: Int) {
         water?.dispose(); water = null
         bark?.dispose(); bark = null
         leaf?.dispose(); leaf = null
+        card?.dispose(); card = null
+        grass?.dispose(); grass = null
     }
 }
 
@@ -87,6 +92,7 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
     private val treeCache = HashMap<Long, ArrayList<Tree>>()
     private val groundShader = Lighting.compile(GROUND_VS, GROUND_FS)
     private val treeShader = Lighting.compile(TREE_VS, TREE_FS)
+    private val GRASS_R = 70f
     private val waterShader = Lighting.compile(WATER_VS, WATER_FS)
     var treeListener: ((Tree) -> Unit)? = null
     private var time = 0f
@@ -344,6 +350,7 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
     private fun clearTrees(c: Chunk) {
         c.bark?.dispose(); c.bark = null
         c.leaf?.dispose(); c.leaf = null
+        c.card?.dispose(); c.card = null
         c.boulders.clear(); c.colliders.clear()
         c.hasTrees = false; c.hasBoulders = false
     }
@@ -501,14 +508,41 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
         }
     }
 
+    private fun buildGrass(c: Chunk): Mesh? {
+        val buf = MeshBuf()
+        val rng = Random((c.cx * 73856093L) xor (c.cz * 19349663L) xor 0x5bd1e995L)
+        val n = 2800
+        for (i in 0 until n) {
+            val x = c.cx * SIZE + rng.nextFloat() * SIZE; val z = c.cz * SIZE + rng.nextFloat() * SIZE
+            val r1 = rng.nextFloat(); val r2 = rng.nextFloat(); val r3 = rng.nextFloat(); val r4 = rng.nextFloat()
+            val y = groundExact(x, z)
+            if (y < 0.9f || y > 52f) continue
+            if (scorchAt(x, z) > 0.25f || wetAt(x, z) > 0.5f) continue
+            val e = 0.8f
+            val nx = groundExact(x - e, z) - groundExact(x + e, z); val nz = groundExact(x, z - e) - groundExact(x, z + e)
+            val ny = 2f * e
+            val nl = Math.sqrt((nx * nx + ny * ny + nz * nz).toDouble()).toFloat()
+            if (ny / nl < 0.86f) continue
+            if (y < 2.0f && r1 < (2.0f - y) * 0.9f) continue
+            // no dentro de troncos
+            var blocked = false
+            for (cl in c.colliders) { val ddx = x - cl.x; val ddz = z - cl.z; if (ddx * ddx + ddz * ddz < (cl.r + 0.1f) * (cl.r + 0.1f)) { blocked = true; break } }
+            if (blocked) continue
+            val w = 0.7f + r2 * 0.6f
+            val h = 0.4f + r3 * 0.35f
+            TreeMesher.tuft(buf, x, y, z, w, h, r4 * 6.2831f, 0.35f + rng.nextFloat() * 0.3f, i)
+        }
+        return buf.toMesh()
+    }
+
     private fun buildTrees(c: Chunk) {
-        c.bark?.dispose(); c.leaf?.dispose()
+        c.bark?.dispose(); c.leaf?.dispose(); c.card?.dispose()
         c.colliders.clear()
-        val bark = MeshBuf(); val leaf = MeshBuf()
+        val bark = MeshBuf(); val leaf = MeshBuf(); val cards = MeshBuf()
         for (t in treesOf(c.cx, c.cz)) {
             if (t.state == 3) continue
             t.y = groundExact(t.x, t.z) - 0.2f
-            TreeMesher.add(bark, leaf, t)
+            TreeMesher.add(bark, leaf, cards, t)
             c.colliders += Collider(t.x, t.z, t.radius + 0.1f, t.height, t)
         }
         if (!c.hasBoulders) {
@@ -531,6 +565,7 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
         }
         c.bark = bark.toMesh()
         c.leaf = leaf.toMesh()
+        c.card = cards.toMesh()
         c.hasTrees = true
         c.treesDirty = false
     }
@@ -580,10 +615,27 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
         tex.bark.bind(5)
         treeShader.setUniformi("u_tex", 5)
         treeShader.setUniformf("u_leaf", 0f)
+        treeShader.setUniformf("u_card", 0f)
         for (c in chunks.values) { val m = c.bark ?: continue; if (visible(cam, c)) m.render(treeShader, GL20.GL_TRIANGLES) }
         tex.leaves.bind(5)
         treeShader.setUniformf("u_leaf", 1f)
         for (c in chunks.values) { val m = c.leaf ?: continue; if (visible(cam, c)) m.render(treeShader, GL20.GL_TRIANGLES) }
+        tex.cards.bind(5)
+        treeShader.setUniformf("u_card", 1f)
+        for (c in chunks.values) { val m = c.card ?: continue; if (visible(cam, c)) m.render(treeShader, GL20.GL_TRIANGLES) }
+        // pasto cercano
+        var built = 0
+        for (c in chunks.values) {
+            val ccx = c.cx * SIZE + SIZE / 2f; val ccz = c.cz * SIZE + SIZE / 2f
+            val dx = ccx - cam.position.x; val dz = ccz - cam.position.z
+            if (dx * dx + dz * dz > GRASS_R * GRASS_R) { if (c.grass != null) { c.grass?.dispose(); c.grass = null }; continue }
+            if ((c.grass == null || c.grassStamp != c.lastBuild) && built < 1 && c.lod == 0 && !c.dirty) {
+                c.grass?.dispose(); c.grass = buildGrass(c); c.grassStamp = c.lastBuild; built++
+            }
+            val m = c.grass ?: continue
+            if (visible(cam, c)) m.render(treeShader, GL20.GL_TRIANGLES)
+        }
+        treeShader.setUniformf("u_card", 0f)
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0)
     }
 
@@ -755,6 +807,7 @@ void main() {
 private const val TREE_FS = """
 uniform sampler2D u_tex;
 uniform float u_leaf;
+uniform float u_card;
 varying vec2 v_uv;
 varying vec3 v_pos;
 varying vec3 v_normal;
@@ -762,7 +815,9 @@ varying vec4 v_p;
 void main() {
     vec3 n = normalize(v_normal);
     if (!gl_FrontFacing) n = -n;
-    vec3 c = texture2D(u_tex, v_uv).rgb;
+    vec4 tx = texture2D(u_tex, v_uv);
+    if (u_card > 0.5 && tx.a < 0.45) discard;
+    vec3 c = tx.rgb;
     if (u_leaf > 0.5) c *= mix(vec3(0.85, 1.0, 0.75), vec3(1.25, 1.02, 0.6), v_p.w);
     c = mix(c, vec3(0.03, 0.025, 0.02) * (0.5 + c.r), v_p.z);
     float ao = v_p.y;
@@ -804,6 +859,9 @@ void main() {
     g += wave(p, vec2(0.3, -0.95), 3.1, 2.9, 0.035);
     g += wave(p, vec2(-0.9, -0.4), 5.3, 3.7, 0.02);
     g += wave(p, vec2(0.6, -0.8), 9.1, 5.1, 0.012);
+    float dcam = length(v_pos - u_camPos);
+    float nearW = 1.0 - smoothstep(25.0, 110.0, dcam);
+    g += nearW * (wave(p, vec2(0.95, 0.3), 14.0, 6.3, 0.010) + wave(p, vec2(-0.3, 0.95), 19.0, 7.9, 0.008) + wave(p, vec2(0.7, -0.7), 27.0, 9.7, 0.006));
     for (int i = 0; i < 6; i++) {
         vec4 rp = u_ripple[i];
         float age = u_time - rp.z;
@@ -823,12 +881,16 @@ void main() {
     vec3 sky = mix(u_skyHorizon, u_skyTop, clamp(r.y * 1.6, 0.0, 1.0));
 
     float dep = clamp(v_depth / 5.0, 0.0, 1.0);
-    vec3 shallow = vec3(0.10, 0.30, 0.28);
-    vec3 deep = vec3(0.02, 0.09, 0.13);
+    vec3 shallow = vec3(0.12, 0.36, 0.30);
+    vec3 deep = vec3(0.012, 0.075, 0.11);
     vec3 body = mix(shallow, deep, dep) * (0.5 + 0.5 * max(u_sunDir.y, 0.0));
     vec3 col = mix(body, sky, fres);
     float spec = pow(max(dot(r, u_sunDir), 0.0), 220.0) * 2.5;
     col += u_sunColor * spec;
+    float glit = pow(max(dot(r, u_sunDir), 0.0), 40.0) * 0.45 * (0.55 + 0.45 * sin(p.x * 9.0 + u_time * 3.1) * sin(p.y * 8.0 - u_time * 2.3));
+    col += u_sunColor * glit * nearW;
+    // luz que atraviesa las olas
+    col += vec3(0.05, 0.16, 0.12) * pow(clamp(g.x * 4.0 + g.y * 3.0 + 0.5, 0.0, 1.0), 3.0) * (1.0 - dep) * 0.6;
     col += plights(v_pos, vec3(0.0, 1.0, 0.0)) * 0.6;
 
     float alpha = clamp(0.30 + dep * 0.65 + fres * 0.4, 0.0, 0.96);

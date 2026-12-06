@@ -49,3 +49,6 @@ Universal Animation Library de Quaternius (CC0). Ensamblado con "Dramatis" de To
 (github.com/tonioloewald/dramatis3d, codigo Apache-2.0, datos CC0). Convertido con `tools/glb2g3dj.py`
 (dobla los dedos y reduce a 23 huesos). El tono de piel usa la escala
 *Monk Skin Tone Scale* de Dr. Ellis Monk y Google (https://skintone.google), licencia CC BY 4.0.
+
+## Hojas, agujas y pasto (V5)
+`assets/textures/cards.png` lo genera `tools/make_cards.py` (dibujo procedural propio, sin licencias).

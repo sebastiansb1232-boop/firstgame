@@ -27,6 +27,12 @@ class TextureBank : Disposable {
     val sand = load("sand", 256) { u, v, c -> sand(u, v, c) }
     val bark = load("bark", 128) { u, v, c -> bark(u, v, c) }
     val leaves = load("leaves", 128) { u, v, c -> leaves(u, v, c) }
+    /** Atlas RGBA de hojas / agujas / pasto / hojarasca (assets/textures/cards.png). */
+    val cards: Texture = run {
+        val f = Gdx.files.internal("textures/cards.png")
+        val t = if (f.exists()) Texture(f, true) else Texture(Pixmap(4, 4, Pixmap.Format.RGBA8888).also { it.setColor(0f, 0f, 0f, 0f); it.fill() }, true)
+        setup(t); t
+    }
     val grassN = loadN("grass_n")
     val rockN = loadN("rock_n")
     val sandN = loadN("sand_n")

@@ -106,7 +106,57 @@ object TreeMesher {
         }
     }
 
-    fun add(bark: MeshBuf, leaf: MeshBuf, t: Tree) {
+    /** Cuadro de hojas/agujas. o = origen, (ux,uy,uz) = ancho, (vx,vy,vz) = alto (hacia la punta). cell: 0 hoja, 1 pino, 2 pasto, 3 hojarasca */
+    fun card(b: MeshBuf, ox_: Float, oy_: Float, oz_: Float, ux: Float, uy: Float, uz: Float, vx: Float, vy: Float, vz: Float,
+             nx: Float, ny: Float, nz: Float, cell: Int, sway: Float, ao0: Float, ao1: Float) {
+        val u0 = (cell and 1) * 0.5f + 0.004f; val u1 = u0 + 0.492f
+        val v0 = (cell shr 1) * 0.5f + 0.004f; val v1 = v0 + 0.492f
+        val a = vtx(b, ox_ - ux * 0.5f, oy_ - uy * 0.5f, oz_ - uz * 0.5f, nx, ny, nz, u0, v1, sway * 0.25f, ao0)
+        val bb = vtx(b, ox_ + ux * 0.5f, oy_ + uy * 0.5f, oz_ + uz * 0.5f, nx, ny, nz, u1, v1, sway * 0.25f, ao0)
+        val c = vtx(b, ox_ - ux * 0.5f + vx, oy_ - uy * 0.5f + vy, oz_ - uz * 0.5f + vz, nx, ny, nz, u0, v0, sway, ao1)
+        val d = vtx(b, ox_ + ux * 0.5f + vx, oy_ + uy * 0.5f + vy, oz_ + uz * 0.5f + vz, nx, ny, nz, u1, v0, sway, ao1)
+        b.tri(a, bb, c); b.tri(bb, d, c)
+    }
+
+    /** Mata de pasto en coordenadas del mundo (dos cuadros cruzados). */
+    fun tuft(b: MeshBuf, x: Float, y: Float, z: Float, w: Float, h: Float, yaw: Float, hueV: Float, seed: Int) {
+        ox = 0f; oy = 0f; oz = 0f; sc = 1f; cy = 1f; sy = 0f; charred = 0f; hue = hueV
+        val c = MathUtils.cos(yaw); val s = MathUtils.sin(yaw)
+        for (k in 0..1) {
+            val ca = if (k == 0) c else -s; val sa = if (k == 0) s else c
+            card(b, x, y - 0.04f, z, ca * w, 0f, sa * w, 0f, h, 0f, 0f, 1f, 0f, 2, 1f, 0.5f, 1f)
+        }
+    }
+
+    private fun rndDir(r: Random, out: FloatArray) {
+        var x = r.nextFloat() * 2f - 1f; var y = (r.nextFloat() * 2f - 1f) * 0.6f; var z = r.nextFloat() * 2f - 1f
+        val l = kotlin.math.sqrt(x * x + y * y + z * z).coerceAtLeast(0.001f)
+        out[0] = x / l; out[1] = y / l; out[2] = z / l
+    }
+
+    /** Follaje de hojas sueltas dentro de una copa esferica. */
+    private fun leafCards(card: MeshBuf, cx: Float, cyy: Float, cz: Float, rad: Float, n: Int, rnd: Random, size: Float) {
+        val d = FloatArray(3)
+        for (i in 0 until n) {
+            rndDir(rnd, d)
+            val rr = rad * (0.55f + 0.5f * rnd.nextFloat())
+            val px = cx + d[0] * rr; val py = cyy + d[1] * rr * 0.85f; val pz = cz + d[2] * rr
+            // orientacion al azar
+            val vx = rnd.nextFloat() * 2f - 1f; val vy = rnd.nextFloat() * 1.2f - 0.3f; val vz = rnd.nextFloat() * 2f - 1f
+            val vl = kotlin.math.sqrt(vx * vx + vy * vy + vz * vz).coerceAtLeast(0.001f)
+            val s = size * (0.8f + 0.5f * rnd.nextFloat())
+            val vxn = vx / vl; val vyn = vy / vl; val vzn = vz / vl
+            // ancho: perpendicular a v y al eje vertical
+            var uxx = -vzn; var uzz = vxn
+            val ul = kotlin.math.sqrt(uxx * uxx + uzz * uzz).coerceAtLeast(0.001f)
+            uxx /= ul; uzz /= ul
+            val ao = (0.45f + 0.55f * (d[1] * 0.5f + 0.5f)) * (0.7f + 0.3f * (py / treeH).coerceIn(0f, 1f))
+            card(card, px - vxn * s * 0.4f, py - vyn * s * 0.4f, pz - vzn * s * 0.4f, uxx * s, 0f, uzz * s, vxn * s, vyn * s, vzn * s,
+                d[0] * 0.7f, 0.6f + d[1] * 0.3f, d[2] * 0.7f, 0, (py / treeH).coerceIn(0f, 1f), ao * 0.9f, ao)
+        }
+    }
+
+    fun add(bark: MeshBuf, leaf: MeshBuf, cards: MeshBuf, t: Tree) {
         ox = t.x; oy = t.y; oz = t.z; sc = t.scale
         val yaw = (t.seed and 1023) / 1023f * MathUtils.PI2
         cy = MathUtils.cos(yaw); sy = MathUtils.sin(yaw)
@@ -120,6 +170,21 @@ object TreeMesher {
             if (burnt) { tube(bark, -0.3f, 3.4f, 0.32f, 0.12f, 7, 3, bend, 0f); return }
             tube(bark, -0.3f, 4.6f, 0.32f, 0.12f, 7, 3, bend, 0f)
             for (k in 0..4) cone(leaf, 1.6f + k * 1.05f, 2.1f - k * 0.13f, 2.5f * (1f - k * 0.17f), 10, rnd)
+            // ramas con agujas
+            for (k in 0..5) {
+                val yb = 1.3f + k * 0.95f
+                val rr = 2.6f * (1f - k * 0.15f)
+                val m = if (k == 5) 5 else 9
+                for (j in 0 until m) {
+                    val a = (j + rnd.nextFloat() * 0.6f) * MathUtils.PI2 / m + k * 0.7f
+                    val ca = MathUtils.cos(a); val sa = MathUtils.sin(a)
+                    val len = rr * (0.85f + 0.3f * rnd.nextFloat())
+                    val wd = len * 0.8f
+                    val ao = 0.55f + 0.4f * (yb / treeH)
+                    card(cards, ca * 0.35f, yb + 0.15f, sa * 0.35f, -sa * wd, 0f, ca * wd, ca * len, -0.55f - 0.2f * rnd.nextFloat(), sa * len,
+                        ca * 0.5f, 0.85f, sa * 0.5f, 1, (yb / treeH).coerceIn(0f, 1f), ao * 0.85f, ao)
+                }
+            }
         } else {
             treeH = 6.5f
             val bx = (rnd.nextFloat() - 0.5f) * 0.6f
@@ -129,6 +194,11 @@ object TreeMesher {
             for (k in 0..2) {
                 val a = rnd.nextFloat() * MathUtils.PI2
                 blob(leaf, bx + MathUtils.cos(a) * 1.4f, 3.4f + rnd.nextFloat() * 1.2f, MathUtils.sin(a) * 1.4f, 1.6f + rnd.nextFloat() * 0.4f, t.seed + k + 1)
+            }
+            leafCards(cards, bx, 3.9f, 0f, 2.7f, 46, rnd, 1.9f)
+            for (k in 0..2) {
+                val a = rnd.nextFloat() * MathUtils.PI2
+                leafCards(cards, bx + MathUtils.cos(a) * 1.5f, 3.6f + rnd.nextFloat() * 1.0f, MathUtils.sin(a) * 1.5f, 1.9f, 14, rnd, 1.7f)
             }
         }
     }
