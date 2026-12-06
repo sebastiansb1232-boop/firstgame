@@ -549,7 +549,7 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
         Gdx.gl.glDepthMask(true)
         Gdx.gl.glDisable(GL20.GL_CULL_FACE)
         Gdx.gl.glDisable(GL20.GL_BLEND)
-        tex.grass.bind(1); tex.rock.bind(2); tex.snow.bind(3); tex.sand.bind(4)
+        tex.grass.bind(1); tex.rock.bind(2); tex.snow.bind(3); tex.sand.bind(4); tex.grassN.bind(6); tex.rockN.bind(7); tex.sandN.bind(8)
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0)
         groundShader.bind()
         groundShader.setUniformMatrix("u_projView", cam.combined)
@@ -557,6 +557,9 @@ class Terrain(private val tex: TextureBank, private val rockModel: Model) : Disp
         groundShader.setUniformi("u_rock", 2)
         groundShader.setUniformi("u_snow", 3)
         groundShader.setUniformi("u_sand", 4)
+        groundShader.setUniformi("u_grassN", 6)
+        groundShader.setUniformi("u_rockN", 7)
+        groundShader.setUniformi("u_sandN", 8)
         light.apply(groundShader, cam)
         for (c in chunks.values) {
             val m = c.ground ?: continue
@@ -642,9 +645,18 @@ uniform sampler2D u_grass;
 uniform sampler2D u_rock;
 uniform sampler2D u_snow;
 uniform sampler2D u_sand;
+uniform sampler2D u_grassN;
+uniform sampler2D u_rockN;
+uniform sampler2D u_sandN;
 varying vec3 v_pos;
 varying vec3 v_normal;
 varying vec4 v_tint;
+
+vec2 nm2(sampler2D t, vec2 p) {
+    vec2 a = texture2D(t, p * 0.20).xy * 2.0 - 1.0;
+    vec2 b = texture2D(t, p * 0.037).xy * 2.0 - 1.0;
+    return mix(a, b, 0.4);
+}
 
 vec3 tex2(sampler2D t, vec2 p) {
     return mix(texture2D(t, p * 0.20).rgb, texture2D(t, p * 0.037).rgb, 0.4);
@@ -665,6 +677,17 @@ void main() {
            + texture2D(u_rock, p * 0.22).rgb * w.y
            + texture2D(u_rock, v_pos.xy * 0.22).rgb * w.z;
 
+    // relieve por mapas de normales (vista cercana)
+    float nearK = 1.0 - smoothstep(25.0, 90.0, length(v_pos - u_camPos));
+    vec2 nmG = mix(nm2(u_grassN, p), nm2(u_sandN, p), 0.0);
+    vec3 rx = texture2D(u_rockN, v_pos.zy * 0.22).xyz * 2.0 - 1.0;
+    vec3 ry = texture2D(u_rockN, p * 0.22).xyz * 2.0 - 1.0;
+    vec3 rz = texture2D(u_rockN, v_pos.xy * 0.22).xyz * 2.0 - 1.0;
+    vec3 nRock = vec3(ry.x * w.y + rz.x * w.z, rx.y * w.x + rz.y * w.z, rx.x * w.x + ry.y * w.y);
+    float rockW0 = smoothstep(0.17, 0.38, slope) + smoothstep(55.0, 85.0, h) * 0.5;
+    float rk = clamp(rockW0, 0.0, 1.0);
+    vec3 bump = vec3(nmG.x, 0.0, nmG.y) * 0.55 * (1.0 - rk) + nRock * 0.9 * rk;
+    n = normalize(n + bump * nearK);
     float rockW = smoothstep(0.17, 0.38, slope) + smoothstep(55.0, 85.0, h) * 0.5;
     float snowLine = 62.0 + (r.r - 0.45) * 18.0;
     float snowW = smoothstep(snowLine, snowLine + 14.0, h) * (1.0 - smoothstep(0.38, 0.65, slope));

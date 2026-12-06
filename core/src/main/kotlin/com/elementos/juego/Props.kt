@@ -27,10 +27,10 @@ private const val ATTRS = (Usage.Position or Usage.Normal or Usage.TextureCoordi
 fun buildRockModel(texture: Texture, seed: Int = 0): Model {
     val mb = ModelBuilder()
     mb.begin()
-    val mat = Material(TextureAttribute.createDiffuse(texture), ColorAttribute.createDiffuse(0.85f, 0.82f, 0.78f, 1f))
+    val mat = Material(TextureAttribute.createDiffuse(texture), ColorAttribute.createDiffuse(1.25f, 1.2f, 1.14f, 1f))
     val part = mb.part("rock", GL20.GL_TRIANGLES, ATTRS, mat)
-    val lat = 6
-    val lon = 9
+    val lat = 9
+    val lon = 14
     val pts = Array(lat + 1) { arrayOfNulls<Vector3>(lon + 1) }
     for (i in 0..lat) {
         val th = MathUtils.PI * i / lat
@@ -40,7 +40,8 @@ fun buildRockModel(texture: Texture, seed: Int = 0): Model {
             val y = MathUtils.cos(th)
             val z = MathUtils.sin(th) * MathUtils.sin(ph)
             val n = Noise.value(x * 2.1f + 5f + seed, z * 2.1f + y * 1.7f, 77 + seed)
-            val r = 0.5f * (0.78f + 0.4f * n)
+            val n2 = Noise.value(x * 5.3f + 11f + seed, z * 5.3f + y * 4.1f, 91 + seed)
+            val r = 0.5f * (0.76f + 0.36f * n + 0.10f * n2)
             pts[i][j] = Vector3(x * r, y * r * 0.8f, z * r)
         }
     }

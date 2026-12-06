@@ -181,6 +181,13 @@ class Hero(private val terrain: Terrain) : Disposable {
     private val knee = Array(2) { ModelInstance(tubeDummy()) }
     private val footI = Array(2) { ModelInstance(tubeDummy()) }
     private val beltI: ModelInstance
+    private val eyeWL: ModelInstance; private val eyeWR: ModelInstance
+    private val browL: ModelInstance; private val browR: ModelInstance
+    private val noseI: ModelInstance; private val mouthI: ModelInstance
+    private val earL: ModelInstance; private val earR: ModelInstance; private val napeI: ModelInstance
+    private val collarI: ModelInstance
+    private val bootShaft = Array(2) { ModelInstance(tubeDummy()) }
+    private val bracer = Array(2) { ModelInstance(tubeDummy()) }
 
     // Temporales
     private val root = Matrix4(); private val pelvisM = Matrix4(); private val torsoM = Matrix4()
@@ -228,20 +235,101 @@ class Hero(private val terrain: Terrain) : Disposable {
             if (isTunic) tunic += i
             return i
         }
-        val skin = Color(0.86f, 0.66f, 0.52f, 1f)
-        val pants = Color(0.20f, 0.19f, 0.23f, 1f)
+        val skin = Color(0.87f, 0.67f, 0.53f, 1f)
+        val pants = Color(0.20f, 0.20f, 0.24f, 1f)
         val boots = Color(0.24f, 0.15f, 0.09f, 1f)
         val hairC = Color(0.10f, 0.07f, 0.05f, 1f)
         val leather = Color(0.34f, 0.23f, 0.12f, 1f)
-        pelvisI = mk(ball, pants); waistI = mk(tube, leather); chestI = mk(ball, Color.WHITE, true)
-        neckI = mk(tube, skin); headI = mk(ball, skin); hairI = mk(ball, hairC); buniI = mk(ball, hairC)
-        beltI = mk(tube, leather)
-        eyeL = mk(ball, Color(0.05f, 0.05f, 0.06f, 1f)); eyeR = mk(ball, Color(0.05f, 0.05f, 0.06f, 1f))
+        // ---- mallas suaves del cuerpo (ver BodyMesh)
+        fun white() = mat(Color.WHITE, 0.06f)
+        fun keep(m: Model): Model { models += m; return m }
+        /** Extremidad unitaria: eje Y de -0.5 a 0.5, radio maximo 0.5. pr = pares (t 0..1, radio relativo). */
+        fun unitLimb(vararg pr: Float): Model {
+            val b = BodyMesh()
+            val secs = ArrayList<Sec>()
+            val r0 = pr[1]; val rn = pr[pr.size - 1]
+            secs += Sec(-0.5f, 0f, 0f); secs += Sec(-0.5f + 0.015f, r0 * 0.30f, r0 * 0.30f); secs += Sec(-0.5f + 0.04f, r0 * 0.46f, r0 * 0.46f)
+            var i = 0
+            while (i < pr.size) { secs += Sec(pr[i] - 0.5f, pr[i + 1] * 0.5f, pr[i + 1] * 0.5f); i += 2 }
+            secs += Sec(0.5f - 0.04f, rn * 0.46f, rn * 0.46f); secs += Sec(0.5f - 0.015f, rn * 0.30f, rn * 0.30f); secs += Sec(0.5f, 0f, 0f)
+            return keep(b.loft(secs, 16).toModel(white()))
+        }
+        val mThigh = unitLimb(0.07f, 0.86f, 0.22f, 1.0f, 0.5f, 0.88f, 0.85f, 0.70f, 0.93f, 0.66f)
+        val mShin = unitLimb(0.07f, 0.66f, 0.28f, 1.0f, 0.7f, 0.60f, 0.93f, 0.50f)
+        val mUpArm = unitLimb(0.07f, 0.88f, 0.28f, 1.0f, 0.62f, 0.84f, 0.93f, 0.72f)
+        val mFore = unitLimb(0.07f, 0.90f, 0.28f, 1.0f, 0.72f, 0.70f, 0.93f, 0.58f)
+        val mNeck = unitLimb(0.07f, 0.95f, 0.5f, 0.82f, 0.93f, 0.9f)
+        val mBracer = unitLimb(0.07f, 1.0f, 0.93f, 0.82f)
+        val mBoot = unitLimb(0.07f, 0.80f, 0.93f, 1.0f)
+        // torso (en el sistema del torso: y=0 cintura)
+        val mTorso = keep(BodyMesh().loft(listOf(
+            Sec(-0.03f, 0f, 0f), Sec(-0.02f, 0.11f, 0.08f), Sec(0.0f, 0.145f, 0.098f), Sec(0.08f, 0.150f, 0.104f),
+            Sec(0.20f, 0.172f, 0.118f, 0.004f), Sec(0.32f, 0.200f, 0.136f, 0.010f), Sec(0.41f, 0.218f, 0.138f, 0.008f),
+            Sec(0.47f, 0.214f, 0.118f, 0.0f), Sec(0.51f, 0.17f, 0.098f), Sec(0.535f, 0.10f, 0.074f), Sec(0.55f, 0.06f, 0.05f), Sec(0.56f, 0f, 0f)), 28).toModel(white()))
+        val mPelvis = keep(BodyMesh().loft(listOf(
+            Sec(-0.15f, 0f, 0f), Sec(-0.14f, 0.09f, 0.07f), Sec(-0.10f, 0.150f, 0.105f), Sec(-0.04f, 0.176f, 0.122f, -0.004f),
+            Sec(0.04f, 0.170f, 0.120f), Sec(0.11f, 0.152f, 0.108f), Sec(0.16f, 0.10f, 0.07f), Sec(0.17f, 0f, 0f)), 24).toModel(white()))
+        val mCollar = keep(BodyMesh().loft(listOf(
+            Sec(0.0f, 0.0f, 0.0f), Sec(0.005f, 0.08f, 0.066f), Sec(0.03f, 0.074f, 0.062f), Sec(0.055f, 0.066f, 0.056f), Sec(0.06f, 0f, 0f)), 20).toModel(white()))
+        // cabeza: ovalo con mandibula, en el sistema de la cabeza (centro del craneo)
+        val mHead = keep(BodyMesh().loft(listOf(
+            Sec(-0.140f, 0f, 0f), Sec(-0.134f, 0.030f, 0.034f, 0.045f), Sec(-0.118f, 0.058f, 0.062f, 0.030f), Sec(-0.090f, 0.082f, 0.088f, 0.014f),
+            Sec(-0.050f, 0.097f, 0.103f, 0.004f), Sec(0.000f, 0.103f, 0.108f, 0.0f), Sec(0.050f, 0.103f, 0.108f, -0.003f),
+            Sec(0.100f, 0.096f, 0.104f, -0.006f), Sec(0.145f, 0.078f, 0.088f, -0.008f), Sec(0.178f, 0.047f, 0.056f, -0.008f), Sec(0.195f, 0f, 0f, -0.008f)), 28).toModel(white()))
+        val mHair = keep(BodyMesh().loft(listOf(
+            Sec(0.040f, 0.112f, 0.117f, -0.010f), Sec(0.085f, 0.113f, 0.121f, -0.012f), Sec(0.130f, 0.098f, 0.108f, -0.014f),
+            Sec(0.168f, 0.068f, 0.078f, -0.013f), Sec(0.192f, 0.030f, 0.036f, -0.012f), Sec(0.203f, 0f, 0f, -0.012f)), 28).toModel(white()))
+        // mano: palma + dedos ligeramente curvados + pulgar (eje Y = dedos, +Z = palma). side=-1 mano derecha (espejo).
+        fun handMesh(side: Float): Model {
+            val b = BodyMesh()
+            val m = Matrix4()
+            b.ellipsoid(0f, 0.044f, 0f, 0.034f, 0.046f, 0.015f)
+            b.ellipsoid(side * 0.002f, 0.010f, 0f, 0.028f, 0.020f, 0.016f)
+            val xs = floatArrayOf(-0.0245f, -0.0085f, 0.0085f, 0.0245f)
+            val ls = floatArrayOf(0.040f, 0.046f, 0.043f, 0.034f)
+            for (i in 0..3) {
+                val fx = xs[i] * side
+                val l1 = ls[i]; val l2 = ls[i] * 0.75f
+                m.setToTranslation(fx, 0.083f, 0.002f).rotate(Vector3.X, 22f).translate(0f, l1 / 2f, 0f)
+                b.ellipsoid(0f, 0f, 0f, 0.0085f - i * 0.0004f, l1 / 2f, 0.0085f, Matrix4(m), 8, 6)
+                m.setToTranslation(fx, 0.083f, 0.002f).rotate(Vector3.X, 22f).translate(0f, l1, 0f).rotate(Vector3.X, 38f).translate(0f, l2 / 2f, 0f)
+                b.ellipsoid(0f, 0f, 0f, 0.0072f - i * 0.0003f, l2 / 2f, 0.0072f, Matrix4(m), 8, 6)
+            }
+            m.setToTranslation(side * 0.026f, 0.024f, 0.006f).rotate(Vector3.Z, -side * 38f).rotate(Vector3.X, 18f).translate(0f, 0.024f, 0f)
+            b.ellipsoid(0f, 0f, 0f, 0.0105f, 0.026f, 0.0105f, Matrix4(m), 8, 6)
+            m.setToTranslation(side * 0.026f, 0.024f, 0.006f).rotate(Vector3.Z, -side * 38f).rotate(Vector3.X, 18f).translate(0f, 0.048f, 0f).rotate(Vector3.X, 25f).translate(0f, 0.017f, 0f)
+            b.ellipsoid(0f, 0f, 0f, 0.0088f, 0.018f, 0.0088f, Matrix4(m), 8, 6)
+            return keep(b.toModel(white()))
+        }
+        val mHandL = handMesh(1f); val mHandR = handMesh(-1f)
+        // bota: loft a lo largo de Z (centro = tobillo-0.045 en Y)
+        val mFoot = keep(BodyMesh().loft(listOf(
+            Sec(-0.155f, 0f, 0f), Sec(-0.148f, 0.030f, 0.030f), Sec(-0.115f, 0.050f, 0.044f), Sec(-0.03f, 0.057f, 0.047f),
+            Sec(0.06f, 0.057f, 0.042f), Sec(0.13f, 0.050f, 0.032f, -0.002f), Sec(0.172f, 0.034f, 0.022f, -0.006f), Sec(0.185f, 0f, 0f, -0.006f)), 20,
+            Matrix4().setToRotation(Vector3.X, 90f)).toModel(white()))
+        fun mkm(m: Model, c: Color, isTunic: Boolean = false, shine: Float = 0.08f): ModelInstance = mk(m, c, isTunic, shine)
+        val skin2 = Color(0.84f, 0.64f, 0.50f, 1f)
+        val tunicBase = Color.WHITE
+        pelvisI = mkm(mPelvis, pants); waistI = mk(tube, pants); chestI = mkm(mTorso, tunicBase, true)
+        neckI = mkm(mNeck, skin, false, 0.12f); headI = mkm(mHead, skin, false, 0.12f); hairI = mkm(mHair, hairC, false, 0.18f); buniI = mk(ball, hairC, false, 0.18f)
+        napeI = mk(ball, hairC, false, 0.18f)
+        collarI = mkm(mCollar, leather)
+        beltI = mk(tube, leather, false, 0.2f)
+        eyeL = mk(ball, Color(0.16f, 0.09f, 0.05f, 1f)); eyeR = mk(ball, Color(0.16f, 0.09f, 0.05f, 1f))
         eyeMats = listOf(eyeL.materials.first(), eyeR.materials.first())
+        eyeWL = mk(ball, Color(0.93f, 0.92f, 0.90f, 1f), false, 0.4f); eyeWR = mk(ball, Color(0.93f, 0.92f, 0.90f, 1f), false, 0.4f)
+        browL = mk(ball, Color(0.08f, 0.055f, 0.04f, 1f)); browR = mk(ball, Color(0.08f, 0.055f, 0.04f, 1f))
+        noseI = mk(ball, Color(0.82f, 0.60f, 0.47f, 1f), false, 0.1f)
+        mouthI = mk(ball, Color(0.55f, 0.24f, 0.22f, 1f), false, 0.3f)
+        earL = mk(ball, skin2); earR = mk(ball, skin2)
         for (s in 0..1) {
-            shoulderI[s] = mk(ball, Color(0.2f, 0.17f, 0.15f, 1f), false, 0.2f)
-            upArm[s] = mk(tube, Color.WHITE, true); foreArm[s] = mk(tube, skin); elbow[s] = mk(ball, skin); handI[s] = mk(ball, skin)
-            thigh[s] = mk(tube, pants); shin[s] = mk(tube, pants); knee[s] = mk(ball, pants); footI[s] = mk(box, boots)
+            shoulderI[s] = mk(ball, Color.WHITE, true, 0.06f)
+            upArm[s] = mkm(mUpArm, Color.WHITE, true); foreArm[s] = mkm(mFore, skin, false, 0.12f); elbow[s] = mk(ball, skin, false, 0.12f)
+            handI[s] = mkm(if (s == 0) mHandL else mHandR, skin, false, 0.12f)
+            bracer[s] = mkm(mBracer, leather, false, 0.2f)
+            thigh[s] = mkm(mThigh, pants); shin[s] = mkm(mShin, pants); knee[s] = mk(ball, pants)
+            bootShaft[s] = mkm(mBoot, boots, false, 0.15f)
+            footI[s] = mkm(mFoot, boots, false, 0.18f)
         }
         applyColors()
         pos.y = terrain.heightAt(0f, 0f)
@@ -368,14 +456,32 @@ class Hero(private val terrain: Terrain) : Disposable {
 
     // ---------------------------------------------------------------- animacion
 
+    private val pDir = Vector3(); private val pMid = Vector3()
     private fun place(inst: ModelInstance, a: Vector3, b: Vector3, r: Float) {
-        v1.set(b).sub(a)
-        val len = v1.len()
+        pDir.set(b).sub(a)
+        val len = pDir.len()
         if (len < 1e-4f) { inst.transform.idt().scale(0f, 0f, 0f); return }
-        v1.scl(1f / len)
-        if (v1.y < -0.9999f) q1.setFromAxis(1f, 0f, 0f, 180f) else q1.setFromCross(Vector3.Y, v1)
-        v2.set(a).add(b).scl(0.5f)
-        inst.transform.set(v2, q1, sc.set(r * 2f, len, r * 2f))
+        pDir.scl(1f / len)
+        if (pDir.y < -0.9999f) q1.setFromAxis(1f, 0f, 0f, 180f) else q1.setFromCross(Vector3.Y, pDir)
+        pMid.set(a).add(b).scl(0.5f)
+        inst.transform.set(pMid, q1, sc.set(r * 2f, len, r * 2f))
+    }
+
+    private fun put(inst: ModelInstance, p: Vector3, m: Matrix4) {
+        inst.transform.set(m).setTranslation(p)
+    }
+
+    private val headC = Vector3(0f, 0.775f, 0.025f)
+    private val hx = Vector3(); private val hy = Vector3(); private val hz = Vector3()
+    /** Orienta la mano: dedos a lo largo del antebrazo y palma hacia el cuerpo. */
+    private fun orientHand(inst: ModelInstance, wrist: Vector3, dir: Vector3, sx: Float) {
+        hy.set(dir).nor()
+        hz.set(-sx, 0f, 0f).rot(torsoM)
+        hz.mulAdd(hy, -hz.dot(hy))
+        if (hz.len2() < 1e-4f) hz.set(0f, 0f, 1f).rot(torsoM).mulAdd(hy, 0f)
+        hz.nor()
+        hx.set(hy).crs(hz).nor()
+        inst.transform.set(hx.scl(1.3f), hy.scl(1.3f), hz.scl(1.3f), wrist)
     }
 
     private fun blob(inst: ModelInstance, p: Vector3, rx: Float, ry: Float, rz: Float, m: Matrix4? = null) {
@@ -539,13 +645,16 @@ class Hero(private val terrain: Terrain) : Disposable {
             yawM.idt().rotateRad(Vector3.Y, heading + twist.x * 0.35f)
             pole.set(sx * 0.12f, 0f, 1f).mul(yawM)
             ik(hipW[s], tgt, THIGH, SHIN, pole, kneeW[s], ankleW[s])
-            place(thigh[s], hipW[s], kneeW[s], 0.085f)
-            place(shin[s], kneeW[s], ankleW[s], 0.07f)
-            blob(knee[s], kneeW[s], 0.085f, 0.085f, 0.085f)
+            place(thigh[s], hipW[s], kneeW[s], 0.098f)
+            place(shin[s], kneeW[s], ankleW[s], 0.074f)
+            blob(knee[s], kneeW[s], 0.060f, 0.060f, 0.060f)
+            v2.set(ankleW[s]).add(0f, 0.17f, 0f).lerp(kneeW[s], 0.0f)
+            v3.set(kneeW[s]).sub(ankleW[s]).nor().scl(0.19f).add(ankleW[s])
+            place(bootShaft[s], ankleW[s], v3, 0.062f)
             // pie: caja orientada con el pelvis y apuntada hacia adelante
             v1.set(ankleW[s]).add(0f, -0.045f, 0f)
             footI[s].transform.idt().translate(v1).rotateRad(Vector3.Y, heading + twist.x * 0.35f)
-                .translate(0f, 0f, 0.07f).rotateRad(Vector3.X, -lift * 0.7f).scale(0.14f, 0.09f, 0.30f)
+                .translate(0f, 0f, 0.07f).rotateRad(Vector3.X, -lift * 0.7f)
             val lifted = lift > 0.05f
             if (s == 0) { if (liftedL && !lifted) listener?.footstep(footWorldL.x, footWorldL.y, footWorldL.z, depth > 0.2f); liftedL = lifted }
             else { if (liftedR && !lifted) listener?.footstep(footWorldR.x, footWorldR.y, footWorldR.z, depth > 0.2f); liftedR = lifted }
@@ -553,21 +662,29 @@ class Hero(private val terrain: Terrain) : Disposable {
 
         // ---- torso, cuello, cabeza
         v1.set(0f, 0.02f, 0f).mul(pelvisM); v2.set(0f, 0.20f, 0f).mul(torsoM)
-        place(waistI, v1, v2, 0.15f)
-        blob(pelvisI, v1.set(0f, 0.02f, 0f).mul(pelvisM), 0.19f, 0.13f, 0.14f, pelvisM)
-        v1.set(0f, 0.24f, 0f).mul(torsoM)
-        blob(chestI, v1, 0.21f, 0.26f, 0.14f, torsoM)
+        waistI.transform.idt().scale(0f, 0f, 0f)
+        put(pelvisI, v1.set(0f, 0f, 0f).mul(pelvisM), pelvisM)
+        put(chestI, v1.set(0f, 0f, 0f).mul(torsoM), torsoM)
         v1.set(0f, 0.09f, 0f).mul(torsoM); v2.set(0f, 0.12f, 0f).mul(torsoM)
-        beltI.transform.set(torsoM).translate(0f, 0.04f, 0f).scale(0.33f, 0.07f, 0.24f)
-        v1.set(0f, 0.50f, 0f).mul(torsoM); v2.set(0f, 0.64f, 0.015f).mul(torsoM)
-        place(neckI, v1, v2, 0.05f)
-        v1.set(0f, 0.78f, 0.02f).mul(torsoM)
-        blob(headI, v1, 0.11f, 0.13f, 0.12f, torsoM)
-        blob(hairI, v2.set(0f, 0.82f, -0.015f).mul(torsoM), 0.125f, 0.12f, 0.13f, torsoM)
-        blob(buniI, v2.set(0f, 0.9f, -0.12f).mul(torsoM), 0.05f, 0.05f, 0.05f, torsoM)
+        beltI.transform.set(torsoM).translate(0f, 0.035f, 0f).scale(0.322f, 0.06f, 0.226f)
+        v1.set(0f, 0.50f, 0f).mul(torsoM); v2.set(0f, 0.65f, 0.02f).mul(torsoM)
+        place(neckI, v1, v2, 0.047f)
+        put(collarI, v1.set(0f, 0.505f, 0f).mul(torsoM), torsoM)
+        // cabeza (centro del craneo) con ligera inercia al girar
+        val hc = headC
+        fun hp(x: Float, y: Float, z: Float): Vector3 = v2.set(hc.x + x, hc.y + y, hc.z + z).mul(torsoM)
+        put(headI, hp(0f, 0f, 0f), torsoM)
+        put(hairI, hp(0f, 0f, 0f), torsoM)
+        blob(napeI, hp(0f, -0.025f, -0.082f), 0.092f, 0.105f, 0.052f, torsoM)
+        blob(buniI, hp(0f, 0.125f, -0.135f), 0.05f, 0.05f, 0.05f, torsoM)
+        blob(noseI, hp(0f, -0.022f, 0.106f), 0.014f, 0.022f, 0.019f, torsoM)
+        blob(mouthI, hp(0f, -0.066f, 0.1005f), 0.026f, 0.0045f, 0.010f, torsoM)
         for (s in 0..1) {
             val sx = if (s == 0) 1f else -1f
-            blob(if (s == 0) eyeL else eyeR, v2.set(sx * 0.045f, 0.79f, 0.108f).mul(torsoM), 0.016f, 0.016f, 0.012f, torsoM)
+            blob(if (s == 0) eyeWL else eyeWR, hp(sx * 0.040f, 0.012f, 0.097f), 0.0165f, 0.0125f, 0.0105f, torsoM)
+            blob(if (s == 0) eyeL else eyeR, hp(sx * 0.040f, 0.012f, 0.1065f), 0.0085f, 0.0085f, 0.006f, torsoM)
+            blob(if (s == 0) browL else browR, hp(sx * 0.042f, 0.041f, 0.1015f), 0.025f, 0.0045f, 0.009f, torsoM)
+            blob(if (s == 0) earL else earR, hp(sx * 0.102f, -0.012f, -0.004f), 0.011f, 0.025f, 0.017f, torsoM)
         }
         val glow = if (charging || isBusy) 1f else 0f
         for (m in eyeMats) m.set(ColorAttribute.createEmissive(element.color.r * glow, element.color.g * glow, element.color.b * glow, 1f))
@@ -581,11 +698,14 @@ class Hero(private val terrain: Terrain) : Disposable {
             pole.set(sx * 0.7f, -1f, -0.5f).rot(torsoM)
             ik(shoulderW[s], tgt, UPARM, FOREARM, pole, elbowW[s], endW)
             (if (s == 0) handL else handR).set(endW)
-            blob(shoulderI[s], shoulderW[s], 0.075f, 0.065f, 0.075f)
-            place(upArm[s], shoulderW[s], elbowW[s], 0.058f)
-            place(foreArm[s], elbowW[s], endW, 0.048f)
-            blob(elbow[s], elbowW[s], 0.052f, 0.052f, 0.052f)
-            blob(handI[s], endW, 0.062f, 0.062f, 0.062f)
+            blob(shoulderI[s], shoulderW[s], 0.074f, 0.066f, 0.072f)
+            place(upArm[s], shoulderW[s], elbowW[s], 0.060f)
+            place(foreArm[s], elbowW[s], endW, 0.050f)
+            blob(elbow[s], elbowW[s], 0.046f, 0.046f, 0.046f)
+            v3.set(endW).sub(elbowW[s]); v4.set(elbowW[s]).mulAdd(v3, 0.45f)
+            v1.set(elbowW[s]).mulAdd(v3, 0.92f)
+            place(bracer[s], v4, v1, 0.047f)
+            orientHand(handI[s], endW, v3, sx)
         }
 
         // ---- capa

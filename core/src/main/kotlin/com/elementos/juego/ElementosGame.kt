@@ -89,6 +89,7 @@ class ElementosGame : ApplicationAdapter(), HeroListener {
         hero.pos.set(sx, terrain.heightAt(sx, sz), sz)
         camYaw = MathUtils.atan2(WorldGen.LAKE_CENTER.x, WorldGen.LAKE_CENTER.y)
         hero.heading = camYaw
+        try { System.getenv("ELEM_CAM")?.split(",")?.let { camDist = it[0].toFloat(); camYaw += it[1].toFloat() * MathUtils.degreesToRadians; camPitch = it[2].toFloat() } } catch (e: Throwable) {}
     }
 
     override fun resize(width: Int, height: Int) {

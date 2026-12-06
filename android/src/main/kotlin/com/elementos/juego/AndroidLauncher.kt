@@ -12,7 +12,7 @@ class AndroidLauncher : AndroidApplication() {
             useAccelerometer = false
             useCompass = false
             depth = 24
-            numSamples = 2
+            numSamples = 4
         }
         initialize(ElementosGame(), config)
     }

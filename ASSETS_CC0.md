@@ -36,3 +36,9 @@ Consejos:
 - Kenney Audio (CC0): https://kenney.nl/assets/category:Audio
 - Freesound, filtrando por licencia *Creative Commons 0*: https://freesound.org
 - OpenGameArt, filtrando por CC0: https://opengameart.org
+
+## Texturas incluidas en la V3 (assets/textures)
+Texturas fotograficas 1024x1024 de Poly Haven (licencia CC0, sin atribucion obligatoria), copiadas desde
+los espejos de github.com/zuujis-cc0: `leafy_grass` (pasto), `rock_face` (roca), `snow_01` (nieve),
+`coast_sand_01` (arena), `forest_leaves_02` (hojas), `pine_bark` (corteza). Se ajusto su color y se
+guardaron como JPG. Los `*_n.jpg` son mapas de normales (relieve) de pasto, roca y arena.

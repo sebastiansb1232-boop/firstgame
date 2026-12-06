@@ -27,7 +27,19 @@ class TextureBank : Disposable {
     val sand = load("sand", 256) { u, v, c -> sand(u, v, c) }
     val bark = load("bark", 128) { u, v, c -> bark(u, v, c) }
     val leaves = load("leaves", 128) { u, v, c -> leaves(u, v, c) }
+    val grassN = loadN("grass_n")
+    val rockN = loadN("rock_n")
+    val sandN = loadN("sand_n")
     val particle: Texture = makeAtlas()
+
+    /** Mapa de normales (opcional). Si falta, una normal plana: el relieve queda desactivado. */
+    private fun loadN(name: String): Texture {
+        val f = Gdx.files.internal("textures/$name.jpg")
+        if (f.exists()) return Texture(f, true).also { setup(it) }
+        val pm = Pixmap(4, 4, Pixmap.Format.RGBA8888)
+        pm.setColor(Color(0.5f, 0.5f, 1f, 1f)); pm.fill()
+        val t = Texture(pm, true); pm.dispose(); setup(t); return t
+    }
 
     private fun load(name: String, size: Int, gen: (Float, Float, Color) -> Unit): Texture {
         for (ext in listOf("jpg", "png")) {
@@ -54,6 +66,7 @@ class TextureBank : Disposable {
     private fun setup(t: Texture) {
         t.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear)
         t.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat)
+        try { t.setAnisotropicFilter(8f) } catch (e: Throwable) {}
         all += t
     }
 
