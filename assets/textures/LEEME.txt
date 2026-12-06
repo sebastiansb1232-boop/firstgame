@@ -1,0 +1,3 @@
+Copia aqui las texturas realistas CC0 con estos nombres (ver ASSETS_CC0.md):
+grass.jpg  rock.jpg  snow.jpg  sand.jpg  bark.jpg  leaves.jpg
+Si alguna falta, el juego la genera automaticamente.
