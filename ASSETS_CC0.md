@@ -42,3 +42,10 @@ Texturas fotograficas 1024x1024 de Poly Haven (licencia CC0, sin atribucion obli
 los espejos de github.com/zuujis-cc0: `leafy_grass` (pasto), `rock_face` (roca), `snow_01` (nieve),
 `coast_sand_01` (arena), `forest_leaves_02` (hojas), `pine_bark` (corteza). Se ajusto su color y se
 guardaron como JPG. Los `*_n.jpg` son mapas de normales (relieve) de pasto, roca y arena.
+
+## Personaje humano (V4) - assets/character
+Cuerpo humano, ropa, pelo y calzado de MakeHuman (CC0), con el esqueleto de 65 huesos del
+Universal Animation Library de Quaternius (CC0). Ensamblado con "Dramatis" de Tonio Loewald
+(github.com/tonioloewald/dramatis3d, codigo Apache-2.0, datos CC0). Convertido con `tools/glb2g3dj.py`
+(dobla los dedos y reduce a 23 huesos). El tono de piel usa la escala
+*Monk Skin Tone Scale* de Dr. Ellis Monk y Google (https://skintone.google), licencia CC BY 4.0.

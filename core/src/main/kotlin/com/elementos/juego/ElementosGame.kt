@@ -74,7 +74,7 @@ class ElementosGame : ApplicationAdapter(), HeroListener {
         fx = Fx(particles)
         world = World(terrain, fx, light, rockModel)
         combat = Combat(world, hero)
-        val cfg = DefaultShader.Config().apply { numPointLights = 3; numDirectionalLights = 1 }
+        val cfg = DefaultShader.Config().apply { numPointLights = 3; numDirectionalLights = 1; numBones = 32 }
         modelBatch = ModelBatch(DefaultShaderProvider(cfg))
         hud = Hud()
         controls = Controls(hud)

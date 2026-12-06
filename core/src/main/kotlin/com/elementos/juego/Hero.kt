@@ -1,5 +1,6 @@
 package com.elementos.juego
 
+import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.VertexAttributes.Usage
 import com.badlogic.gdx.graphics.g3d.Environment
@@ -139,6 +140,8 @@ class Hero(private val terrain: Terrain) : Disposable {
     private var dashVz = 0f
     val dashing get() = dashT > 0f
     val cape = Cape(terrain)
+    private val body: HumanBody? = try { HumanBody() } catch (e: Throwable) { Gdx.app.error("Hero", "sin cuerpo humano: " + e); null }
+    private val liftArr = FloatArray(2)
 
     // Estado de ataque
     private var castT = 99f
@@ -199,6 +202,7 @@ class Hero(private val terrain: Terrain) : Disposable {
     private val kneeW = Array(2) { Vector3() }
     private val ankleW = Array(2) { Vector3() }
     private val tgt = Vector3()
+    private val handPts = arrayOf(Vector3(), Vector3())
     private val endW = Vector3()
     private val yawM = Matrix4()
     private val footLoc = arrayOf(Vector3(), Vector3())
@@ -212,11 +216,11 @@ class Hero(private val terrain: Terrain) : Disposable {
 
     companion object {
         private val dummyModel: Model by lazy { ModelBuilder().createBox(1f, 1f, 1f, Material(), Usage.Position.toLong()) }
-        const val THIGH = 0.50f
-        const val SHIN = 0.48f
-        const val UPARM = 0.31f
-        const val FOREARM = 0.29f
-        const val STAND = 0.97f
+        const val THIGH = 0.42f
+        const val SHIN = 0.44f
+        const val UPARM = 0.27f
+        const val FOREARM = 0.27f
+        const val STAND = 0.86f
     }
 
     init {
@@ -337,6 +341,7 @@ class Hero(private val terrain: Terrain) : Disposable {
 
     private fun applyColors() {
         for (i in tunic) i.materials.first().set(ColorAttribute.createDiffuse(element.tunic))
+        body?.tint(element.tunic)
         cape.colorA.set(element.tunic).mul(0.9f); cape.colorA.a = 1f
         cape.colorB.set(element.color).lerp(Color.WHITE, 0.15f); cape.colorB.a = 1f
     }
@@ -697,7 +702,7 @@ class Hero(private val terrain: Terrain) : Disposable {
             tgt.set(h.x.x, 0.30f + h.y.x, h.z.x).mul(torsoM)
             pole.set(sx * 0.7f, -1f, -0.5f).rot(torsoM)
             ik(shoulderW[s], tgt, UPARM, FOREARM, pole, elbowW[s], endW)
-            (if (s == 0) handL else handR).set(endW)
+            (if (s == 0) handL else handR).set(endW); handPts[s].set(endW)
             blob(shoulderI[s], shoulderW[s], 0.074f, 0.066f, 0.072f)
             place(upArm[s], shoulderW[s], elbowW[s], 0.060f)
             place(foreArm[s], elbowW[s], endW, 0.050f)
@@ -706,6 +711,11 @@ class Hero(private val terrain: Terrain) : Disposable {
             v1.set(elbowW[s]).mulAdd(v3, 0.92f)
             place(bracer[s], v4, v1, 0.047f)
             orientHand(handI[s], endW, v3, sx)
+        }
+
+        body?.let {
+            liftArr[0] = liftLS.x; liftArr[1] = liftR
+            it.pose(pelvisM, torsoM, heading + twist.x * 0.35f, liftArr, 0.7f, hipW, kneeW, ankleW, elbowW, handPts, 0f)
         }
 
         // ---- capa
@@ -725,12 +735,13 @@ class Hero(private val terrain: Terrain) : Disposable {
     }
 
     fun render(batch: ModelBatch, env: Environment) {
-        for (i in parts) batch.render(i, env)
+        val b = body
+        if (b != null) b.render(batch, env) else for (i in parts) batch.render(i, env)
     }
 
     override fun dispose() {
         models.forEach { it.dispose() }
         dummyModel.dispose()
-        cape.dispose()
+        cape.dispose(); body?.dispose()
     }
 }
