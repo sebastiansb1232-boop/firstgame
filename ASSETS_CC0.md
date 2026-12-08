@@ -57,3 +57,7 @@ Universal Animation Library de Quaternius (CC0). Ensamblado con "Dramatis" de To
 `bark_brown_02` (corteza), `leaves_forest_ground` (hojarasca), `mud_forest` (tierra), con color ajustado.
 `water_n.png` (normales de olas) lo genera un script propio. El suelo mezcla pasto, tierra y hojarasca
 con variacion a gran escala para evitar el patron repetido.
+
+## Version Unity (carpeta unity/)
+Reutiliza las mismas texturas y el mismo personaje (hero.glb y anims.glb: MakeHuman + esqueleto y clips
+Idle/Walk/Jog de Quaternius, CC0). Ver unity/README.md.
